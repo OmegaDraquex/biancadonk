@@ -34,6 +34,22 @@ cd android
 ```
 Output: `android/app/build/outputs/apk/release/app-release.apk`.
 
+## Web / PWA Hosting (iPhone, Android & Desktop)
+BDonk ships a full client-side PWA (`localStorage` persistence, Web Audio API Lo-Fi Rhodes Shepard Loop, physical keyboard support on desktop, and safe offline service worker):
+
+- **GitHub Pages (automatic via `.github/workflows/deploy-pages.yml`):**
+  1. Make this repo public on GitHub (**Settings → General → Danger Zone → Change repository visibility**).
+  2. Enable **Settings → Pages → Source: GitHub Actions**.
+  3. Every push to `main` deploys automatically to `https://omegadraquex.github.io/biancadonk/`.
+  4. On iPhone Safari, open the URL → **Share → Add to Home Screen** for full-screen standalone play.
+
+- **Personal Portfolio Subpath (e.g. `yoursite.com/bdonk`):**
+  ```powershell
+  $env:EXPO_BASE_URL = "/bdonk"
+  npm run export:web
+  ```
+  Copy the contents of `dist/` into your portfolio's `/bdonk/` directory (or export at root with `npm run export:web`).
+
 ## Keystore & In-Place Updates
 The personal signing keystore is **gitignored** for security:
 - Restore from backup into `keystores/biancadonk-personal.keystore` (SHA-256: `fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c`).

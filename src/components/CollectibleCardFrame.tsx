@@ -69,10 +69,9 @@ export function CollectibleCardFrame({
   return (
     <View
       style={[
-        styles.outerFrame,
+        styles.shadowWrap,
         {
           width,
-          borderColor: frameBorder,
           shadowColor: isNewHighlight ? '#C084FC' : st.shadowColor,
           shadowOpacity: isNewHighlight ? 0.45 : st.shadowOpacity,
           shadowRadius: isNewHighlight ? 10 : st.shadowRadius,
@@ -80,36 +79,38 @@ export function CollectibleCardFrame({
         },
       ]}
     >
-      {/* Pure, unoccluded normalized museum plate */}
-      <View style={[styles.imgWrap, { height: imgHeight }]}>
-        {source ? (
-          <Image
-            source={source}
-            style={styles.img}
-            resizeMode="cover"
-          />
-        ) : (
-          <View style={styles.fallbackPlate}>
-            <Text style={styles.fallbackText}>{card.title.slice(0, 1)}</Text>
-          </View>
-        )}
-      </View>
+      <View style={[styles.outerFrame, { borderColor: frameBorder }]}>
+        {/* Pure, unoccluded normalized museum plate */}
+        <View style={[styles.imgWrap, { height: imgHeight }]}>
+          {source ? (
+            <Image
+              source={source}
+              style={styles.img}
+              resizeMode="cover"
+            />
+          ) : (
+            <View style={styles.fallbackPlate}>
+              <Text style={styles.fallbackText}>{card.title.slice(0, 1)}</Text>
+            </View>
+          )}
+        </View>
 
-      {/* Unified 56dp dark footer — all metadata off the artwork */}
-      <View style={styles.footer}>
-        <Text style={styles.title} numberOfLines={1}>
-          {card.title}
-        </Text>
-        <Text style={styles.sub} numberOfLines={1}>
-          {card.subtitle} · {card.year}
-        </Text>
-        <View style={styles.rarityRow}>
-          <Text style={[styles.rarityLabel, { color: st.badgeText }]}>
-            {st.label}
+        {/* Unified 58dp dark footer — all metadata off the artwork */}
+        <View style={styles.footer}>
+          <Text style={styles.title} numberOfLines={1}>
+            {card.title}
           </Text>
-          <Text style={[styles.rarityBonus, { color: st.badgeText }]}>
-            {st.bonus}
+          <Text style={styles.sub} numberOfLines={1}>
+            {card.subtitle} · {card.year}
           </Text>
+          <View style={styles.rarityRow}>
+            <Text style={[styles.rarityLabel, { color: st.badgeText }]}>
+              {st.label}
+            </Text>
+            <Text style={[styles.rarityBonus, { color: st.badgeText }]}>
+              {st.bonus}
+            </Text>
+          </View>
         </View>
       </View>
     </View>
@@ -117,12 +118,15 @@ export function CollectibleCardFrame({
 }
 
 const styles = StyleSheet.create({
+  shadowWrap: {
+    borderRadius: 12,
+    shadowOffset: { width: 0, height: 0 },
+  },
   outerFrame: {
     borderRadius: 12,
     borderWidth: 1,
     overflow: 'hidden',
     backgroundColor: '#141923',
-    shadowOffset: { width: 0, height: 0 },
   },
   imgWrap: {
     width: '100%',

@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { ArrowRight, ChevronRight, HelpCircle, Settings, Sparkles, Zap } from 'lucide-react-native';
@@ -91,6 +93,10 @@ function extractFactPair(problem: Problem): [number, number] | null {
 export default function EndlessTrainerScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const isWeb = Platform.OS === 'web';
+  const showDesktopFrame = isWeb && windowWidth > 500;
+  const showKeyboardHint = isWeb && windowWidth >= 600;
   const soundEnabled = useSettingsStore((s) => s.soundEnabled);
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
   const autoAdvanceIntegers = useSettingsStore((s) => s.autoAdvanceIntegers);
@@ -286,13 +292,13 @@ export default function EndlessTrainerScreen() {
         } else {
           soundEngine.playNote(flowOut.audioNoteIndex, soundEnabled);
         }
-        if (hapticsEnabled) {
-          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        if (hapticsEnabled && Platform.OS !== 'web') {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         }
       } else {
         soundEngine.playMiss(soundEnabled);
-        if (hapticsEnabled) {
-          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        if (hapticsEnabled && Platform.OS !== 'web') {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
         }
       }
     },
@@ -366,17 +372,77 @@ export default function EndlessTrainerScreen() {
   const surgeColor = isBlitz ? '#38BDF8' : '#34D399';
   const runMultLabel = `${runMult % 1 === 0 ? runMult.toFixed(0) : runMult.toFixed(2)}×`;
 
+  // Physical keyboard support on web (desktop & iPad keyboards)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (vaultOpen || settingsOpen || e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key;
+      if (k >= '0' && k <= '9') {
+        e.preventDefault();
+        handleKeyPress({ type: 'digit', value: k });
+      } else if (k === '.' && problem.decimalPlaces > 0) {
+        e.preventDefault();
+        handleKeyPress({ type: 'dot' });
+      } else if (k === '-' && problem.allowNegative) {
+        e.preventDefault();
+        handleKeyPress({ type: 'negate' });
+      } else if (k === 'Backspace') {
+        e.preventDefault();
+        handleKeyPress({ type: 'backspace' });
+      } else if (k === 'Escape') {
+        e.preventDefault();
+        handleKeyPress({ type: 'clear' });
+      } else if (k === 'Enter') {
+        e.preventDefault();
+        if (solution !== null) {
+          advanceToNext();
+        } else if (inputMode === 'submit') {
+          handleKeyPress({ type: 'submit' });
+        }
+      } else if (k === '?') {
+        e.preventDefault();
+        if (solution === null) {
+          if (isBlitz) {
+            showToast('Hold Show How to reveal (ends 2×)');
+          } else {
+            revealShowHow();
+          }
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    advanceToNext,
+    handleKeyPress,
+    inputMode,
+    isBlitz,
+    problem.allowNegative,
+    problem.decimalPlaces,
+    revealShowHow,
+    settingsOpen,
+    showToast,
+    solution,
+    vaultOpen,
+  ]);
+
   return (
-    <View
-      style={[
-        styles.screen,
-        {
-          backgroundColor: theme.bg.canvas,
-          paddingTop: Math.max(insets.top, 8),
-          paddingBottom: Math.max(insets.bottom, 12),
-        },
-      ]}
-    >
+    <View style={[styles.outerBackdrop, { backgroundColor: theme.bg.canvas }]}>
+      <View
+        style={[
+          styles.screen,
+          showDesktopFrame && [
+            styles.desktopShell,
+            { borderLeftColor: theme.border.subtle, borderRightColor: theme.border.subtle },
+          ],
+          {
+            backgroundColor: theme.bg.canvas,
+            paddingTop: Math.max(insets.top, isWeb ? 10 : 8),
+            paddingBottom: Math.max(insets.bottom, isWeb ? 10 : 12),
+          },
+        ]}
+      >
       {/* Ultra-minimal Top Bar (48dp invisible hit boxes, Violet capsule-ready pill, zero pulse) */}
       <View style={styles.topBar}>
         <Pressable
@@ -548,6 +614,11 @@ export default function EndlessTrainerScreen() {
             leftHanded={leftHandedKeypad}
             onKeyPress={handleKeyPress}
           />
+          {showKeyboardHint && (
+            <Text style={[styles.kbdHint, { color: theme.text.muted }]}>
+              Keyboard: 0–9 · Enter submit · Backspace · Esc clear · ? show how
+            </Text>
+          )}
         </>
       ) : (
         /* Show How Mode: dead keypad completely UNMOUNTED, Next → pinned to thumb zone */
@@ -608,13 +679,32 @@ export default function EndlessTrainerScreen() {
         onResetAll={handleResetAll}
         onClose={() => setSettingsOpen(false)}
       />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  outerBackdrop: {
+    flex: 1,
+    width: '100%',
+  },
   screen: {
     flex: 1,
+    width: '100%',
+  },
+  desktopShell: {
+    maxWidth: 460,
+    alignSelf: 'center',
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
+  },
+  kbdHint: {
+    fontSize: 10.5,
+    textAlign: 'center',
+    paddingTop: 2,
+    paddingBottom: 2,
+    opacity: 0.85,
   },
   topBar: {
     flexDirection: 'row',

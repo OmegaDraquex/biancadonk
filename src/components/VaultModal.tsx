@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -59,10 +60,13 @@ export function VaultModal({
   const [lastNewCardId, setLastNewCardId] = useState<string | null>(null);
   const [showOdds, setShowOdds] = useState(false);
 
+  const isWeb = Platform.OS === 'web';
+  const effectiveWidth = isWeb ? Math.min(windowWidth, 460) : windowWidth;
+
   const cardWidth = useMemo(() => {
-    const usable = Math.max(240, windowWidth - 32 - 12);
+    const usable = Math.max(240, effectiveWidth - 32 - 12);
     return Math.floor(usable / 2);
-  }, [windowWidth]);
+  }, [effectiveWidth]);
 
   const cost = computeCapsuleCost(economy.mPersistBps);
   const canAfford = economy.sparks >= cost;
@@ -255,12 +259,14 @@ export function VaultModal({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <View style={[styles.outerBackdrop, { backgroundColor: theme.bg.canvas }]}>
       <View
         style={[
           styles.screen,
+          isWeb && styles.desktopShell,
           {
             backgroundColor: theme.bg.canvas,
-            paddingTop: Math.max(insets.top, 8) + 4,
+            paddingTop: Math.max(insets.top, isWeb ? 12 : 8) + 4,
           },
         ]}
       >
@@ -389,13 +395,23 @@ export function VaultModal({
           </View>
         </Modal>
       </View>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  outerBackdrop: {
+    flex: 1,
+    width: '100%',
+  },
   screen: {
     flex: 1,
+    width: '100%',
+  },
+  desktopShell: {
+    maxWidth: 460,
+    alignSelf: 'center',
   },
   header: {
     flexDirection: 'row',

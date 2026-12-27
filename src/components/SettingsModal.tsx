@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Alert,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -56,6 +57,18 @@ export function SettingsModal({ visible, onResetAll, onClose }: SettingsModalPro
   const setLeftHandedKeypad = useSettingsStore((s) => s.setLeftHandedKeypad);
 
   const handleReset = () => {
+    if (Platform.OS === 'web') {
+      const ok =
+        typeof window !== 'undefined' &&
+        window.confirm(
+          'Reset All Progress?\n\nClears all skill history, Sparks, Capsules, Collectibles, and active Flow state.'
+        );
+      if (ok) {
+        onResetAll();
+        onClose();
+      }
+      return;
+    }
     Alert.alert(
       'Reset All Progress?',
       'Clears all skill history, Sparks, Capsules, Collectibles, and active Flow state.',
@@ -73,14 +86,18 @@ export function SettingsModal({ visible, onResetAll, onClose }: SettingsModalPro
     );
   };
 
+  const isWeb = Platform.OS === 'web';
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <View style={[styles.outerBackdrop, { backgroundColor: theme.bg.canvas }]}>
       <View
         style={[
           styles.screen,
+          isWeb && styles.desktopShell,
           {
             backgroundColor: theme.bg.canvas,
-            paddingTop: Math.max(insets.top, 8) + 4,
+            paddingTop: Math.max(insets.top, isWeb ? 12 : 8) + 4,
             paddingBottom: Math.max(20, insets.bottom + 8),
           },
         ]}
@@ -226,29 +243,31 @@ export function SettingsModal({ visible, onResetAll, onClose }: SettingsModalPro
               </Text>
             </Pressable>
 
-            <View
-              style={[
-                styles.row,
-                {
-                  borderTopWidth: StyleSheet.hairlineWidth,
-                  borderTopColor: theme.border.subtle,
-                  paddingTop: 12,
-                },
-              ]}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.rowTitle, { color: theme.text.primary }]}>Haptics</Text>
-                <Text style={[styles.rowSub, { color: theme.text.muted }]}>
-                  Tactile keypad & milestone buzz
-                </Text>
+            {!isWeb && (
+              <View
+                style={[
+                  styles.row,
+                  {
+                    borderTopWidth: StyleSheet.hairlineWidth,
+                    borderTopColor: theme.border.subtle,
+                    paddingTop: 12,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.rowTitle, { color: theme.text.primary }]}>Haptics</Text>
+                  <Text style={[styles.rowSub, { color: theme.text.muted }]}>
+                    Tactile keypad & milestone buzz
+                  </Text>
+                </View>
+                <Switch
+                  value={hapticsEnabled}
+                  onValueChange={setHapticsEnabled}
+                  trackColor={{ false: theme.bg.elevated, true: theme.accent.soft }}
+                  thumbColor={hapticsEnabled ? theme.accent.primary : theme.text.muted}
+                />
               </View>
-              <Switch
-                value={hapticsEnabled}
-                onValueChange={setHapticsEnabled}
-                trackColor={{ false: theme.bg.elevated, true: theme.accent.soft }}
-                thumbColor={hapticsEnabled ? theme.accent.primary : theme.text.muted}
-              />
-            </View>
+            )}
           </View>
 
           {/* Reset */}
@@ -308,14 +327,24 @@ export function SettingsModal({ visible, onResetAll, onClose }: SettingsModalPro
           </Text>
         </ScrollView>
       </View>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  outerBackdrop: {
+    flex: 1,
+    width: '100%',
+  },
   screen: {
     flex: 1,
+    width: '100%',
     paddingHorizontal: 16,
+  },
+  desktopShell: {
+    maxWidth: 460,
+    alignSelf: 'center',
   },
   header: {
     flexDirection: 'row',

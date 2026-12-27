@@ -3,7 +3,7 @@ import path from 'node:path';
 
 export default defineConfig({
   test: {
-    include: ['src/engine/**/*.test.ts', 'src/cloud/**/*.test.ts'],
+    include: ['src/engine/**/*.test.ts', 'src/db/**/*.test.ts'],
     environment: 'node',
   },
   resolve: {
