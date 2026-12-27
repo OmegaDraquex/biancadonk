@@ -1,15 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import Constants from 'expo-constants';
 import * as Haptics from 'expo-haptics';
 import { ArrowRight, HelpCircle, Settings, Sparkles, Zap } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { soundEngine } from '@/audio/soundEngine';
+import { syncOnBackgroundIfDirty } from '@/cloud/driveSync';
 import { NumericKeypad } from '@/components/NumericKeypad';
 import { SettingsModal } from '@/components/SettingsModal';
 import { StimulusDisplay } from '@/components/StimulusDisplay';
@@ -143,7 +146,14 @@ export default function EndlessTrainerScreen() {
   }, []);
 
   useEffect(() => {
+    const appVersion = Constants.expoConfig?.version ?? '2.0.0-alpha.5';
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        void syncOnBackgroundIfDirty(appVersion);
+      }
+    });
     return () => {
+      sub.remove();
       if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
@@ -314,6 +324,22 @@ export default function EndlessTrainerScreen() {
       inputMode: 'show_how',
       firstTryClean: false,
     });
+  };
+
+  const handleProgressRestored = () => {
+    if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
+    useSettingsStore.getState().hydrate();
+    statsMapRef.current = getSkillStatsMap();
+    flowRef.current = createInitialFlowState(getPersistedFlow());
+    econRef.current = getEconomyState();
+    prevTierRef.current = getUnlockedMaxTier(statsMapRef.current);
+    setEconomy(econRef.current);
+    setOwned(getOwnedCollectibles());
+    setSurgePct(flowRef.current.surgePct);
+    setRunMult(getRunMultiplier(flowRef.current));
+    setBlitzRemaining(flowRef.current.blitzRemaining);
+    advanceToNext();
+    showToast('Cloud save restored!');
   };
 
   const handleResetAll = () => {
@@ -492,6 +518,7 @@ export default function EndlessTrainerScreen() {
       <SettingsModal
         visible={settingsOpen}
         onResetAll={handleResetAll}
+        onProgressRestored={handleProgressRestored}
         onClose={() => setSettingsOpen(false)}
       />
     </View>

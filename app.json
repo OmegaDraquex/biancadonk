@@ -2,8 +2,11 @@
   "expo": {
     "name": "BDonk",
     "slug": "biancadonk",
-    "scheme": "biancadonk",
-    "version": "2.0.0-alpha.4",
+    "scheme": [
+      "biancadonk",
+      "com.googleusercontent.apps.171866074445-4gsu36b1elpnso8isk7v8gf5r72fqvb9"
+    ],
+    "version": "2.0.0-alpha.5",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -14,7 +17,7 @@
     },
     "android": {
       "package": "com.personal.biancadonk",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "backgroundColor": "#1E160E",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -29,7 +32,12 @@
     "plugins": [
       "expo-router",
       "expo-sqlite",
+      "expo-secure-store",
+      "expo-web-browser",
       "./plugins/withBiancadonkAndroid"
-    ]
+    ],
+    "extra": {
+      "googleAndroidClientId": "171866074445-4gsu36b1elpnso8isk7v8gf5r72fqvb9.apps.googleusercontent.com"
+    }
   }
 }
