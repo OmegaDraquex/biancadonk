@@ -17,10 +17,19 @@ export type InputMode = 'auto_advance' | 'submit';
 export type DifficultyTier = 1 | 2 | 3 | 4;
 
 /**
- * 45 pure-numeric mental math skill tags across Tiers 1-4:
- * - 33 core/quant/business tags (no repeating fractions)
- * - 12 daily-life + competitive tags (daily_change split into T1 int & T2 dec)
+ * 46 pure-numeric mental math skill tags across Tiers 1-4:
+ * - 8 Tier 1, 20 Tier 2, 15 Tier 3, 3 Tier 4 (no repeating fractions)
  */
+export type SkillFamily =
+  | 'add'
+  | 'sub'
+  | 'mul'
+  | 'div'
+  | 'sq_pow'
+  | 'pct_biz'
+  | 'daily'
+  | 'comp';
+
 export type SkillTag =
   // Tier 1: Core facts & 2-digit basics + integer change
   | 'add_2d_nocarr' | 'add_2d_carry' | 'sub_2d_noborr' | 'sub_2d_borrow'
@@ -76,6 +85,8 @@ export interface WorkedSolution {
   strategyId: StrategyId;
   strategyTitle: string;
   steps: WorkedStep[];
+  breakdownSteps?: WorkedStep[];
+  prompt?: string;
   finalText: string;
 }
 

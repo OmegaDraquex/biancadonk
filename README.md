@@ -3,10 +3,10 @@
 Personal, offline, single-screen adaptive mental math trainer for Android (`com.personal.biancadonk`).
 
 ## Highlights
-- **Zero-lobby endless flow:** Opens straight into the next question with a fixed zero-shift 4×4 calculator keypad (`onPressIn` auto-advance for integers, Submit rail for decimals/negatives).
-- **Adaptive engine & anti-tilt pacing:** 46 daily-life & competitive skills with dynamic per-skill target times, dual-regime BLITZ overdrive, PRD Golden Cards, and expanding spaced-repetition retests.
+- **Zero-lobby endless flow:** Opens straight into the next question with a fixed 4-column calculator keypad (explicit `✓` Submit by default with optional Auto-Advance Integers & Left-Handed Keypad toggles, wide `0`, long-press `⌫` to clear, and high-contrast disabled rail).
+- **Adaptive engine & anti-tilt pacing:** 46 daily-life & competitive skills with symmetric carry-banded multiplication, 80% Tier unlock gates, rolling diversity filter (3-Q tag cooldown, max 2 consecutive same family, 40-prompt dedup), dual-regime BLITZ overdrive, PRD Golden Cards, and expanding spaced-repetition retests.
 - **Native Android `SoundPool` audio:** Custom local Expo module (`modules/biancadonk-sound`) playing 15 gain-matched 48 kHz **Lo-Fi Rhodes `C4–B4` Shepard Loop** WAVs with `±1.2%` organic variation (`USAGE_GAME`, mixes cleanly with music, works in Normal / Vibrate / Silent ringer modes).
-- **Offline SQLite persistence:** WAL-mode `biancadonk.db` with idempotent `txn_ledger`, integer basis-point multiplier math, and 40 locally bundled pre-1931 US Public Domain Wikimedia Commons collectibles.
+- **Offline SQLite persistence & Museum Vault:** WAL-mode `biancadonk.db` with idempotent `txn_ledger`, integer basis-point multiplier math, sublinear capsule curve, transient pull reveals, and 40 luminance-normalized pre-1931 US Public Domain Wikimedia Commons collectibles (`spread 1.30x`, `620 KB`).
 
 ## Development & Verification
 ```powershell

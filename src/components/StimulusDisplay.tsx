@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Flame, Sparkles } from 'lucide-react-native';
 import type { KeypadState } from '@/engine/keypadLogic';
 import type { FlowCardKind, Problem } from '@/engine/types';
-import { MONO_FONT } from '@/theme/tokens';
+import { NUM_FONT } from '@/theme/tokens';
 import { useTheme } from '@/theme/useTheme';
 
 interface StimulusDisplayProps {
@@ -24,26 +24,29 @@ export function StimulusDisplay({
   const theme = useTheme();
   const isGolden = flowKind === 'golden';
   const isBlitz = flowKind === 'blitz';
-  const isLongPrompt = problem.prompt.length > 16;
+  const hasTwoTier = problem.prompt.includes('\n');
+  const [headline, subline] = hasTwoTier ? problem.prompt.split('\n') : [problem.prompt, null];
+  const isLongPrompt = headline.length > 16;
+  const isDollarPrefix = problem.unitLabel === '$';
 
   const accentBorder = keypad.errorFlash
     ? theme.state.miss
     : keypad.status === 'solved'
       ? theme.state.automatic
       : isGolden
-        ? '#F59E0B'
+        ? theme.rarity.gold
         : isBlitz
           ? '#38BDF8'
           : runMult >= 2.5
             ? theme.accent.primary
-            : theme.border.subtle;
+            : theme.border.strong;
 
   return (
     <View style={styles.wrap}>
       {/* Optional quiet card-state pill */}
       {isGolden ? (
         <View style={styles.goldenBadge}>
-          <Sparkles size={13} color="#F59E0B" />
+          <Sparkles size={13} color={theme.rarity.gold} />
           <Text style={styles.goldenText}>GOLDEN · 3× SPARKS</Text>
         </View>
       ) : isBlitz ? (
@@ -55,7 +58,7 @@ export function StimulusDisplay({
         <View style={styles.badgeSpacer} />
       )}
 
-      {/* Prompt */}
+      {/* Prompt (supports semantic two-tier break e.g. "$250" / "30% off, then 20% off") */}
       <View style={styles.promptBox}>
         <Text
           style={[
@@ -66,11 +69,19 @@ export function StimulusDisplay({
           numberOfLines={2}
           adjustsFontSizeToFit
         >
-          {problem.prompt}
+          {headline}
         </Text>
+        {subline && (
+          <Text
+            style={[styles.subline, { color: theme.text.secondary }]}
+            numberOfLines={2}
+          >
+            {subline}
+          </Text>
+        )}
       </View>
 
-      {/* Answer Box */}
+      {/* Answer Box with fixed '$' prefix when unitLabel === '$' */}
       <View
         style={[
           styles.answerBox,
@@ -80,7 +91,7 @@ export function StimulusDisplay({
               : keypad.status === 'solved'
                 ? 'rgba(52, 211, 153, 0.16)'
                 : isGolden
-                  ? 'rgba(245, 158, 11, 0.08)'
+                  ? 'rgba(245, 185, 66, 0.08)'
                   : isBlitz
                     ? 'rgba(56, 189, 248, 0.08)'
                     : theme.bg.surface,
@@ -89,6 +100,9 @@ export function StimulusDisplay({
           },
         ]}
       >
+        {isDollarPrefix && (
+          <Text style={[styles.prefixUnit, { color: theme.text.muted }]}>$</Text>
+        )}
         <Text
           style={[
             styles.bufferText,
@@ -103,7 +117,7 @@ export function StimulusDisplay({
         >
           {keypad.buffer || '?'}
         </Text>
-        {problem.unitLabel && keypad.buffer.length > 0 && (
+        {problem.unitLabel && !isDollarPrefix && (
           <Text style={[styles.unit, { color: theme.text.muted }]}>
             {problem.unitLabel}
           </Text>
@@ -119,7 +133,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 18,
-    gap: 14,
+    gap: 12,
   },
   badgeSpacer: {
     height: 24,
@@ -131,16 +145,16 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 10,
     borderRadius: 999,
-    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    backgroundColor: 'rgba(245, 185, 66, 0.14)',
     borderWidth: 1,
-    borderColor: '#F59E0B',
+    borderColor: '#F5B942',
   },
   goldenText: {
-    fontFamily: MONO_FONT,
+    fontFamily: NUM_FONT,
     fontSize: 10,
     fontWeight: '700',
-    color: '#FBBF24',
-    letterSpacing: 0.8,
+    color: '#FDE68A',
+    letterSpacing: 0.7,
   },
   blitzBadge: {
     height: 24,
@@ -149,38 +163,44 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 10,
     borderRadius: 999,
-    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
     borderWidth: 1,
     borderColor: '#38BDF8',
   },
   blitzText: {
-    fontFamily: MONO_FONT,
+    fontFamily: NUM_FONT,
     fontSize: 10,
     fontWeight: '700',
-    color: '#7DD3FC',
-    letterSpacing: 0.8,
+    color: '#BAE6FD',
+    letterSpacing: 0.7,
   },
   promptBox: {
-    minHeight: 74,
     width: '100%',
+    minHeight: 72,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 4,
   },
   prompt: {
-    fontFamily: MONO_FONT,
+    fontFamily: NUM_FONT,
     fontSize: 44,
     fontWeight: '700',
+    letterSpacing: -0.5,
     fontVariant: ['tabular-nums'],
     textAlign: 'center',
   },
   promptCompact: {
     fontSize: 28,
-    lineHeight: 36,
+    lineHeight: 34,
+  },
+  subline: {
+    fontSize: 18,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   answerBox: {
-    minWidth: 196,
-    maxWidth: '90%',
-    height: 66,
+    minWidth: 172,
+    height: 60,
     paddingHorizontal: 22,
     borderRadius: 14,
     flexDirection: 'row',
@@ -188,15 +208,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
   },
+  prefixUnit: {
+    fontFamily: NUM_FONT,
+    fontSize: 24,
+    fontWeight: '600',
+  },
   bufferText: {
-    fontFamily: MONO_FONT,
-    fontSize: 34,
+    fontFamily: NUM_FONT,
+    fontSize: 32,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
   unit: {
-    fontFamily: MONO_FONT,
-    fontSize: 14,
+    fontFamily: NUM_FONT,
+    fontSize: 15,
     fontWeight: '600',
   },
 });

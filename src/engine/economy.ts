@@ -48,8 +48,18 @@ export function formatMultiplierFromBps(bps: number): string {
 }
 
 export function computeCapsuleCost(mPersistBps: number): number {
-  const raw = BASE_CAPSULE_COST * (Math.max(BASE_PERSIST_BPS, mPersistBps) / 100);
+  const m = Math.max(BASE_PERSIST_BPS, mPersistBps) / 100;
+  const raw = BASE_CAPSULE_COST * (1 + 0.45 * (m - 1));
   return Math.max(100, Math.round(raw / 100) * 100);
+}
+
+/**
+ * Compact HUD formatting: exact comma string below 100,000; floored K above (e.g. 999999 -> "999.9K").
+ */
+export function formatCompactSparks(sparks: number): string {
+  const n = Math.max(0, Math.floor(sparks));
+  if (n < 100_000) return n.toLocaleString('en-US');
+  return `${(Math.floor(n / 100) / 10).toFixed(1)}K`;
 }
 
 /**

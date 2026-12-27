@@ -1,13 +1,14 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  FlatList,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
-import { Sparkles, X, Zap } from 'lucide-react-native';
+import { Info, Sparkles, X, Zap } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { soundEngine } from '@/audio/soundEngine';
 import { CollectibleCardFrame } from '@/components/CollectibleCardFrame';
@@ -20,7 +21,7 @@ import {
 } from '@/engine/economy';
 import type { EconomyState, OwnedCollectible } from '@/engine/types';
 import { useSettingsStore } from '@/store/settingsStore';
-import { MONO_FONT } from '@/theme/tokens';
+import { NUM_FONT } from '@/theme/tokens';
 import { useTheme } from '@/theme/useTheme';
 
 interface VaultModalProps {
@@ -32,9 +33,14 @@ interface VaultModalProps {
   onClose: () => void;
 }
 
+const SILHOUETTE_SLOTS = ['slot_1', 'slot_2', 'slot_3', 'slot_4'] as const;
+
 /**
- * 3-tap Vault & Capsule overlay: Vault -> Open Capsule -> Close.
- * Zero spin wheel, zero inventory sub-loop, idempotency-guarded against double-tap races.
+ * Virtualized museum Vault overlay:
+ *   - Kills persistent inline duplicate hero card (uses transient reveal modal on pull)
+ *   - Responsive 2-column FlatList: 16dp outer padding, 12dp center gutter
+ *   - Violet capsule-ready CTA (decoupled from Gold rarity!)
+ *   - 5-pip dupe auto-upgrade meter + visible 1-line rule + tappable ⓘ Odds popover
  */
 export function VaultModal({
   visible,
@@ -46,9 +52,17 @@ export function VaultModal({
 }: VaultModalProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
   const soundEnabled = useSettingsStore((s) => s.soundEnabled);
   const inFlightRef = useRef(false);
   const [reveal, setReveal] = useState<NonNullable<OpenCapsuleResponse['roll']> | null>(null);
+  const [lastNewCardId, setLastNewCardId] = useState<string | null>(null);
+  const [showOdds, setShowOdds] = useState(false);
+
+  const cardWidth = useMemo(() => {
+    const usable = Math.max(240, windowWidth - 32 - 12);
+    return Math.floor(usable / 2);
+  }, [windowWidth]);
 
   const cost = computeCapsuleCost(economy.mPersistBps);
   const canAfford = economy.sparks >= cost;
@@ -62,6 +76,9 @@ export function VaultModal({
       if (res.ok && res.roll) {
         soundEngine.playCapsule(soundEnabled);
         setReveal(res.roll);
+        if (res.roll.isNew || res.roll.isTierUpgrade) {
+          setLastNewCardId(res.roll.cardId);
+        }
         onEconomyChange(res.economy, onRefreshOwned());
       }
     } finally {
@@ -72,6 +89,170 @@ export function VaultModal({
   const revealCard = reveal ? COLLECTIBLE_MAP[reveal.cardId] : null;
   const pityCard = reveal?.pityUpgrade ? COLLECTIBLE_MAP[reveal.pityUpgrade.cardId] : null;
 
+  const headerComponent = (
+    <View style={styles.listHeader}>
+      {/* Capsule Action Card */}
+      <View
+        style={[
+          styles.capsuleBox,
+          {
+            backgroundColor: theme.bg.surface,
+            borderColor: canAfford ? theme.violet.border : theme.border.subtle,
+          },
+        ]}
+      >
+        <View style={styles.capTop}>
+          <Text style={[styles.sparksText, { color: theme.text.primary }]}>
+            ✦ {economy.sparks.toLocaleString('en-US')}/{cost.toLocaleString('en-US')}
+          </Text>
+          <View style={styles.pityWrap}>
+            <Text style={[styles.pityText, { color: theme.text.secondary }]}>
+              {economy.dupePityCount}/{DUPE_PITY_THRESHOLD} dupes
+            </Text>
+            <View style={styles.pipRow}>
+              {Array.from({ length: DUPE_PITY_THRESHOLD }, (_, i) => {
+                const filled = i < economy.dupePityCount;
+                return (
+                  <View
+                    key={i}
+                    style={[
+                      styles.pip,
+                      {
+                        backgroundColor: filled ? theme.violet.border : theme.bg.elevated,
+                        borderColor: filled ? theme.violet.border : theme.border.strong,
+                      },
+                    ]}
+                  />
+                );
+              })}
+            </View>
+          </View>
+        </View>
+
+        {economy.activeBoost && economy.activeBoost.remainingQuestions > 0 && (
+          <View
+            style={[
+              styles.boostBanner,
+              { backgroundColor: theme.accent.soft, borderColor: theme.accent.primary },
+            ]}
+          >
+            <Zap size={14} color={theme.accent.primary} />
+            <Text style={[styles.boostText, { color: theme.accent.primary }]}>
+              Active Boost: +{economy.activeBoost.bonus.toFixed(1)}× · {economy.activeBoost.remainingQuestions} Qs left
+            </Text>
+          </View>
+        )}
+
+        <Pressable
+          disabled={!canAfford}
+          onPressIn={handleOpenCapsule}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.openBtn,
+            {
+              backgroundColor: canAfford ? theme.violet.ctaBg : theme.disabled.btnBg,
+              opacity: canAfford && pressed ? 0.86 : 1,
+            },
+          ]}
+        >
+          <Sparkles
+            size={17}
+            color={canAfford ? theme.violet.ctaText : theme.disabled.btnText}
+          />
+          <Text
+            style={[
+              styles.openText,
+              { color: canAfford ? theme.violet.ctaText : theme.disabled.btnText },
+            ]}
+          >
+            {canAfford
+              ? `Open Capsule · ${cost.toLocaleString('en-US')} ✦`
+              : `Need ${(cost - economy.sparks).toLocaleString('en-US')} more ✦`}
+          </Text>
+        </Pressable>
+
+        {/* Visible 1-line auto-upgrade rule + tappable ⓘ Odds */}
+        <View style={styles.oddsBar}>
+          <Text style={[styles.ruleText, { color: theme.text.muted }]}>
+            {'5\u00A0dupes auto-upgrade: Plain\u00A0→\u00A0Silver\u00A0→\u00A0Gold'}
+          </Text>
+          <Pressable
+            onPressIn={() => setShowOdds((v) => !v)}
+            style={styles.oddsBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Capsule odds"
+          >
+            <Info size={14} color={theme.text.secondary} />
+            <Text style={[styles.oddsBtnText, { color: theme.text.secondary }]}>Odds</Text>
+          </Pressable>
+        </View>
+
+        {showOdds && (
+          <View
+            style={[
+              styles.oddsDetail,
+              { backgroundColor: theme.bg.elevated, borderColor: theme.border.subtle },
+            ]}
+          >
+            <Text style={[styles.oddsDetailText, { color: theme.text.secondary }]}>
+              72% Plain (+0.05×) · 22% Silver (+0.12×) · 6% Gold (+0.25×)
+            </Text>
+            <Text style={[styles.oddsDetailSub, { color: theme.text.muted }]}>
+              Duplicate pulls auto-stack a temporary question-count Spark boost (up to +2.0×, max 30 Qs).
+            </Text>
+          </View>
+        )}
+      </View>
+
+      <Text style={[styles.gridLabel, { color: theme.text.muted }]}>
+        YOUR COLLECTION ({owned.length}/{COLLECTIBLE_IDS.length})
+      </Text>
+    </View>
+  );
+
+  const emptyComponent = (
+    <View style={styles.silhouetteGrid}>
+      {SILHOUETTE_SLOTS.map((slot) => (
+        <View
+          key={slot}
+          style={[
+            styles.silhouetteCard,
+            {
+              width: cardWidth,
+              borderColor: theme.border.strong,
+              backgroundColor: theme.bg.surface,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.silhouetteArt,
+              {
+                height: Math.round(cardWidth * (4 / 3)),
+                backgroundColor: theme.isDark ? '#0E131B' : theme.bg.elevated,
+              },
+            ]}
+          >
+            <Text style={[styles.silhouetteGlyph, { color: theme.text.muted }]}>?</Text>
+          </View>
+          <View
+            style={[
+              styles.silhouetteFooter,
+              { backgroundColor: theme.bg.surface, borderTopColor: theme.border.subtle },
+            ]}
+          >
+            <Text style={[styles.silhouetteTitle, { color: theme.text.secondary }]}>
+              Locked Relic
+            </Text>
+            <Text style={[styles.silhouetteSub, { color: theme.text.muted }]}>
+              Open a capsule to reveal
+            </Text>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <View
@@ -79,13 +260,12 @@ export function VaultModal({
           styles.screen,
           {
             backgroundColor: theme.bg.canvas,
-            paddingTop: insets.top + 8,
-            paddingBottom: Math.max(16, insets.bottom + 8),
+            paddingTop: Math.max(insets.top, 8) + 4,
           },
         ]}
       >
-        {/* Header */}
-        <View style={styles.header}>
+        {/* Sticky Header with 48dp Close target */}
+        <View style={[styles.header, { borderBottomColor: theme.border.subtle }]}>
           <View>
             <Text style={[styles.title, { color: theme.text.primary }]}>Vault</Text>
             <Text style={[styles.sub, { color: theme.text.muted }]}>
@@ -97,115 +277,117 @@ export function VaultModal({
               setReveal(null);
               onClose();
             }}
-            style={[styles.closeBtn, { backgroundColor: theme.bg.surface, borderColor: theme.border.subtle }]}
+            accessibilityRole="button"
+            accessibilityLabel="Close Vault"
+            style={[
+              styles.closeBtn,
+              { backgroundColor: theme.bg.surface, borderColor: theme.border.subtle },
+            ]}
           >
             <X size={20} color={theme.text.primary} />
           </Pressable>
         </View>
 
-        <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-          {/* Capsule Action Card */}
-          <View
-            style={[
-              styles.capsuleBox,
-              { backgroundColor: theme.bg.surface, borderColor: canAfford ? '#F59E0B' : theme.border.subtle },
-            ]}
-          >
-            <View style={styles.capTop}>
-              <Text style={[styles.sparksText, { color: theme.text.primary }]}>
-                ✦ {economy.sparks.toLocaleString()}
-              </Text>
-              <Text style={[styles.pityBadge, { color: theme.text.secondary }]}>
-                Dupe Pity: {economy.dupePityCount}/{DUPE_PITY_THRESHOLD}
-              </Text>
-            </View>
+        <FlatList
+          data={owned}
+          keyExtractor={(item) => item.cardId}
+          numColumns={2}
+          initialNumToRender={8}
+          windowSize={5}
+          removeClippedSubviews
+          ListHeaderComponent={headerComponent}
+          ListEmptyComponent={emptyComponent}
+          showsVerticalScrollIndicator={false}
+          columnWrapperStyle={styles.gridRow}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: Math.max(24, insets.bottom + 16) },
+          ]}
+          renderItem={({ item }) => {
+            const card = COLLECTIBLE_MAP[item.cardId];
+            if (!card) return null;
+            return (
+              <CollectibleCardFrame
+                card={card}
+                tier={item.highestTier}
+                width={cardWidth}
+                isNewHighlight={item.cardId === lastNewCardId}
+              />
+            );
+          }}
+        />
 
-            {economy.activeBoost && economy.activeBoost.remainingQuestions > 0 && (
-              <View style={[styles.boostBanner, { backgroundColor: theme.accent.soft, borderColor: theme.accent.primary }]}>
-                <Zap size={14} color={theme.accent.primary} />
-                <Text style={[styles.boostText, { color: theme.accent.primary }]}>
-                  Active Boost: +{economy.activeBoost.bonus.toFixed(1)}× · {economy.activeBoost.remainingQuestions} Qs left
-                </Text>
-              </View>
-            )}
-
-            <Pressable
-              disabled={!canAfford}
-              onPressIn={handleOpenCapsule}
-              style={({ pressed }) => [
-                styles.openBtn,
+        {/* Transient Dismissible Reveal Overlay (keeps Vault grid unobstructed) */}
+        <Modal
+          visible={reveal !== null && revealCard !== null}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setReveal(null)}
+        >
+          <View style={styles.revealBackdrop}>
+            <View
+              style={[
+                styles.revealModal,
                 {
-                  backgroundColor: canAfford ? '#F59E0B' : theme.bg.elevated,
-                  opacity: canAfford ? (pressed ? 0.85 : 1) : 0.55,
+                  backgroundColor: theme.bg.surface,
+                  borderColor:
+                    reveal?.rolledTier === 3 ? theme.rarity.gold : theme.violet.border,
                 },
               ]}
             >
-              <Sparkles size={17} color={canAfford ? '#0B0F14' : theme.text.muted} />
-              <Text style={[styles.openText, { color: canAfford ? '#0B0F14' : theme.text.muted }]}>
-                {canAfford
-                  ? `Open Capsule · ${cost.toLocaleString()} ✦`
-                  : `Need ${(cost - economy.sparks).toLocaleString()} more ✦`}
-              </Text>
-            </Pressable>
-            <Text style={[styles.oddsHint, { color: theme.text.muted }]}>
-              72% Plain (+0.05×) · 22% Silver (+0.12×) · 6% Gold (+0.25×) · Every 5 dupes auto-upgrades!
-            </Text>
-          </View>
-
-          {/* Reveal Banner */}
-          {reveal && revealCard && (
-            <View
-              style={[
-                styles.revealCard,
-                { backgroundColor: theme.bg.surface, borderColor: reveal.rolledTier === 3 ? '#F59E0B' : theme.accent.primary },
-              ]}
-            >
-              <Text style={[styles.revealKicker, { color: reveal.rolledTier === 3 ? '#FBBF24' : theme.accent.primary }]}>
-                {reveal.isNew
+              <Text
+                style={[
+                  styles.revealKicker,
+                  {
+                    color:
+                      reveal?.rolledTier === 3 ? '#FDE68A' : theme.violet.text,
+                  },
+                ]}
+              >
+                {reveal?.isNew
                   ? 'NEW DISCOVERY!'
-                  : reveal.isTierUpgrade
+                  : reveal?.isTierUpgrade
                     ? 'TIER UPGRADED!'
-                    : 'DUPLICATE → AUTO BOOST'}
+                    : 'DUPLICATE · AUTO BOOST'}
               </Text>
-              <CollectibleCardFrame card={revealCard} tier={reveal.rolledTier} width={176} />
-              {reveal.boostGranted && (
+
+              {reveal && revealCard && (
+                <CollectibleCardFrame
+                  card={revealCard}
+                  tier={reveal.rolledTier}
+                  width={Math.min(220, windowWidth - 96)}
+                />
+              )}
+
+              {reveal?.boostGranted && (
                 <Text style={[styles.boostNote, { color: theme.accent.primary }]}>
                   +{reveal.boostGranted.bonus.toFixed(1)}× for {reveal.boostGranted.remainingQuestions} Qs (auto-stacked)
                 </Text>
               )}
-              {reveal.pityUpgrade && pityCard && (
-                <Text style={[styles.pityNote, { color: '#FBBF24' }]}>
-                  ★ 5-Dupe Pity upgraded {pityCard.title} to {reveal.pityUpgrade.toTier === 3 ? 'GOLD' : 'SILVER'}!
+
+              {reveal?.pityUpgrade && pityCard && (
+                <Text style={[styles.pityNote, { color: '#FDE68A' }]}>
+                  ★ 5-Dupe Upgrade: {pityCard.title} → {reveal.pityUpgrade.toTier === 3 ? 'GOLD' : 'SILVER'}!
                 </Text>
               )}
-            </View>
-          )}
 
-          {/* Owned Collection Grid */}
-          <Text style={[styles.gridLabel, { color: theme.text.muted }]}>
-            YOUR COLLECTION
-          </Text>
-          {owned.length === 0 ? (
-            <Text style={[styles.emptyText, { color: theme.text.secondary }]}>
-              Keep solving to earn Sparks and crack your first Wikimedia Public Domain masterpiece or scientist portrait.
-            </Text>
-          ) : (
-            <View style={styles.grid}>
-              {owned.map((item) => {
-                const card = COLLECTIBLE_MAP[item.cardId];
-                if (!card) return null;
-                return (
-                  <CollectibleCardFrame
-                    key={item.cardId}
-                    card={card}
-                    tier={item.highestTier}
-                    width={166}
-                  />
-                );
-              })}
+              <Pressable
+                onPressIn={() => setReveal(null)}
+                style={({ pressed }) => [
+                  styles.collectBtn,
+                  {
+                    backgroundColor: theme.violet.ctaBg,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.collectText, { color: theme.violet.ctaText }]}>
+                  Collect
+                </Text>
+              </Pressable>
             </View>
-          )}
-        </ScrollView>
+          </View>
+        </Modal>
       </View>
     </Modal>
   );
@@ -214,56 +396,78 @@ export function VaultModal({
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    paddingHorizontal: 16,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   title: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '800',
   },
   sub: {
-    fontFamily: MONO_FONT,
+    fontFamily: NUM_FONT,
     fontSize: 12,
     marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   closeBtn: {
-    width: 40,
-    height: 40,
+    width: 48,
+    height: 48,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  body: {
-    gap: 14,
-    paddingBottom: 24,
+  listContent: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
+  listHeader: {
+    gap: 12,
+    marginBottom: 12,
   },
   capsuleBox: {
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderRadius: 16,
-    padding: 16,
+    padding: 14,
     gap: 10,
   },
   capTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   sparksText: {
-    fontFamily: MONO_FONT,
-    fontSize: 22,
+    fontFamily: NUM_FONT,
+    fontSize: 19,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
-  pityBadge: {
-    fontFamily: MONO_FONT,
+  pityWrap: {
+    alignItems: 'flex-end',
+    gap: 4,
+  },
+  pityText: {
+    fontFamily: NUM_FONT,
     fontSize: 11,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  pipRow: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  pip: {
+    width: 10,
+    height: 6,
+    borderRadius: 3,
+    borderWidth: 1,
   },
   boostBanner: {
     flexDirection: 'row',
@@ -275,42 +479,129 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   boostText: {
-    fontFamily: MONO_FONT,
+    fontFamily: NUM_FONT,
     fontSize: 12,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   openBtn: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     borderRadius: 12,
-    paddingVertical: 14,
+    paddingVertical: 12,
   },
   openText: {
     fontSize: 15,
     fontWeight: '800',
   },
-  oddsHint: {
-    fontSize: 10,
-    textAlign: 'center',
+  oddsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  ruleText: {
+    flex: 1,
+    fontSize: 10.5,
     lineHeight: 14,
   },
-  revealCard: {
-    borderWidth: 2,
-    borderRadius: 18,
-    padding: 16,
+  oddsBtn: {
+    minHeight: 40,
+    paddingHorizontal: 8,
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 4,
+  },
+  oddsBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  oddsDetail: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    gap: 4,
+  },
+  oddsDetailText: {
+    fontFamily: NUM_FONT,
+    fontSize: 11,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  oddsDetailSub: {
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  gridLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.1,
+    marginTop: 2,
+  },
+  gridRow: {
+    gap: 12,
+    marginBottom: 12,
+  },
+  silhouetteGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  silhouetteCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    overflow: 'hidden',
+  },
+  silhouetteArt: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  silhouetteGlyph: {
+    fontSize: 38,
+    fontWeight: '700',
+  },
+  silhouetteFooter: {
+    height: 54,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  silhouetteTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  silhouetteSub: {
+    fontSize: 10,
+    marginTop: 2,
+  },
+  revealBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(5, 8, 12, 0.80)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  revealModal: {
+    width: '100%',
+    maxWidth: 340,
+    borderWidth: 2,
+    borderRadius: 20,
+    padding: 20,
+    alignItems: 'center',
+    gap: 12,
   },
   revealKicker: {
-    fontFamily: MONO_FONT,
+    fontFamily: NUM_FONT,
     fontSize: 12,
     fontWeight: '800',
-    letterSpacing: 1.1,
+    letterSpacing: 1.2,
   },
   boostNote: {
-    fontFamily: MONO_FONT,
+    fontFamily: NUM_FONT,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -319,20 +610,16 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
   },
-  gridLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.2,
+  collectBtn: {
+    width: '100%',
+    minHeight: 48,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginTop: 4,
   },
-  emptyText: {
-    fontSize: 13,
-    lineHeight: 20,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 12,
+  collectText: {
+    fontSize: 15,
+    fontWeight: '800',
   },
 });

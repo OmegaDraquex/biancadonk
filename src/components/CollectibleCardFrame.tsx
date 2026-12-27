@@ -3,24 +3,68 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { COLLECTIBLE_IMAGES } from '@/data/collectibleImages';
 import type { CollectibleCard } from '@/data/collectibles';
 import type { CollectibleTier } from '@/engine/types';
-import { MONO_FONT } from '@/theme/tokens';
+import { NUM_FONT } from '@/theme/tokens';
 
 interface CollectibleCardFrameProps {
   card: CollectibleCard;
   tier: CollectibleTier;
   width?: number;
+  isNewHighlight?: boolean;
 }
 
-const TIER_STYLES: Record<CollectibleTier, { border: string; outer: string; badge: string; label: string; bonus: string }> = {
-  1: { border: '#475569', outer: '#1E293B', badge: '#94A3B8', label: 'PLAIN', bonus: '+0.05×' },
-  2: { border: '#CBD5E1', outer: '#334155', badge: '#F1F5F9', label: 'SILVER', bonus: '+0.12×' },
-  3: { border: '#F59E0B', outer: '#451A03', badge: '#FDE68A', label: 'GOLD', bonus: '+0.25×' },
+const TIER_META: Record<
+  CollectibleTier,
+  { border: string; badgeText: string; label: string; bonus: string; shadowColor: string; shadowOpacity: number; shadowRadius: number; elevation: number }
+> = {
+  1: {
+    border: '#55657A',
+    badgeText: '#A8B5C7',
+    label: 'PLAIN',
+    bonus: '+0.05×',
+    shadowColor: 'transparent',
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    elevation: 0,
+  },
+  2: {
+    border: '#9FB0C4',
+    badgeText: '#E2E8F0',
+    label: '◆ SILVER',
+    bonus: '+0.12×',
+    shadowColor: '#9FB0C4',
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  3: {
+    border: '#F5B942',
+    badgeText: '#FDE68A',
+    label: '★ GOLD',
+    bonus: '+0.25×',
+    shadowColor: '#F5B942',
+    shadowOpacity: 0.50,
+    shadowRadius: 14,
+    elevation: 8,
+  },
 };
 
-export function CollectibleCardFrame({ card, tier, width = 148 }: CollectibleCardFrameProps) {
-  const st = TIER_STYLES[tier];
-  const imgHeight = Math.round((width - 14) * (4 / 3));
+/**
+ * Museum-grade collectible frame:
+ *   - Structural outer border locked at 1dp across all tiers (zero baseline jitter)
+ *   - Outward shadow/glow differentiates SILVER and GOLD
+ *   - Zero badge occlusion over artwork
+ *   - Unified 56dp #141923 footer with #A8B5C7 subtitles (CR 8.46:1)
+ */
+export function CollectibleCardFrame({
+  card,
+  tier,
+  width = 166,
+  isNewHighlight = false,
+}: CollectibleCardFrameProps) {
+  const st = TIER_META[tier];
+  const imgHeight = Math.round(width * (4 / 3));
   const source = COLLECTIBLE_IMAGES[card.id];
+  const frameBorder = isNewHighlight ? '#C084FC' : st.border;
 
   return (
     <View
@@ -28,34 +72,45 @@ export function CollectibleCardFrame({ card, tier, width = 148 }: CollectibleCar
         styles.outerFrame,
         {
           width,
-          borderColor: st.border,
-          backgroundColor: st.outer,
-          borderWidth: tier === 3 ? 2.5 : tier === 2 ? 2 : 1.5,
+          borderColor: frameBorder,
+          shadowColor: isNewHighlight ? '#C084FC' : st.shadowColor,
+          shadowOpacity: isNewHighlight ? 0.45 : st.shadowOpacity,
+          shadowRadius: isNewHighlight ? 10 : st.shadowRadius,
+          elevation: isNewHighlight ? 6 : st.elevation,
         },
       ]}
     >
-      <View style={[styles.imgWrap, { height: imgHeight, borderColor: st.border }]}>
-        {source && (
+      {/* Pure, unoccluded normalized museum plate */}
+      <View style={[styles.imgWrap, { height: imgHeight }]}>
+        {source ? (
           <Image
             source={source}
             style={styles.img}
             resizeMode="cover"
           />
+        ) : (
+          <View style={styles.fallbackPlate}>
+            <Text style={styles.fallbackText}>{card.title.slice(0, 1)}</Text>
+          </View>
         )}
-        <View style={[styles.tierChip, { backgroundColor: 'rgba(11, 15, 20, 0.86)', borderColor: st.border }]}>
-          <Text style={[styles.tierText, { color: st.badge }]}>
-            {st.label} · {st.bonus}
-          </Text>
-        </View>
       </View>
 
-      <View style={styles.caption}>
+      {/* Unified 56dp dark footer — all metadata off the artwork */}
+      <View style={styles.footer}>
         <Text style={styles.title} numberOfLines={1}>
           {card.title}
         </Text>
         <Text style={styles.sub} numberOfLines={1}>
           {card.subtitle} · {card.year}
         </Text>
+        <View style={styles.rarityRow}>
+          <Text style={[styles.rarityLabel, { color: st.badgeText }]}>
+            {st.label}
+          </Text>
+          <Text style={[styles.rarityBonus, { color: st.badgeText }]}>
+            {st.bonus}
+          </Text>
+        </View>
       </View>
     </View>
   );
@@ -64,38 +119,39 @@ export function CollectibleCardFrame({ card, tier, width = 148 }: CollectibleCar
 const styles = StyleSheet.create({
   outerFrame: {
     borderRadius: 12,
-    padding: 6,
-    gap: 6,
+    borderWidth: 1,
+    overflow: 'hidden',
+    backgroundColor: '#141923',
+    shadowOffset: { width: 0, height: 0 },
   },
   imgWrap: {
     width: '100%',
-    borderRadius: 7,
+    backgroundColor: '#0E131B',
     overflow: 'hidden',
-    borderWidth: 1,
-    backgroundColor: '#0F172A',
   },
   img: {
     width: '100%',
     height: '100%',
   },
-  tierChip: {
-    position: 'absolute',
-    bottom: 5,
-    right: 5,
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
+  fallbackPlate: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1A2230',
   },
-  tierText: {
-    fontFamily: MONO_FONT,
-    fontSize: 9,
+  fallbackText: {
+    color: '#A8B5C7',
+    fontSize: 36,
     fontWeight: '700',
-    letterSpacing: 0.4,
   },
-  caption: {
-    paddingHorizontal: 2,
-    paddingBottom: 2,
+  footer: {
+    height: 58,
+    backgroundColor: '#141923',
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    justifyContent: 'space-between',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#243142',
   },
   title: {
     color: '#F1F5F9',
@@ -103,8 +159,25 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   sub: {
-    color: '#94A3B8',
+    color: '#A8B5C7',
     fontSize: 10,
+  },
+  rarityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     marginTop: 1,
+  },
+  rarityLabel: {
+    fontFamily: NUM_FONT,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  rarityBonus: {
+    fontFamily: NUM_FONT,
+    fontSize: 10,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
 });

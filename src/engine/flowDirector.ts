@@ -1,10 +1,11 @@
 import {
   ENDLESS_SKILL_TAGS,
+  SKILL_FAMILY,
   SKILL_TIERS,
   getUnlockedMaxTier,
   selectAdaptiveTag,
 } from './adaptive';
-import type { FlowCardKind, SkillStat, SkillTag } from './types';
+import type { FlowCardKind, SkillFamily, SkillStat, SkillTag } from './types';
 
 export const RUN_MULTIPLIER_LADDER = [1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0] as const;
 
@@ -40,8 +41,10 @@ export interface FlowState extends PersistedFlowFields {
   blitzCleanFastCount: number;
   blitzLengthCurrent: number;
   lastTag: SkillTag | null;
+  recentTags: SkillTag[];        // rolling ring buffer (max 15)
+  recentFamilies: SkillFamily[]; // rolling ring buffer (max 6)
   retestQueue: RetestEntry[];
-  audioStep: number; // gentle cycling after E6 to prevent Couch audio fatigue
+  audioStep: number; // gentle cycling in 12-tone Shepard loop
   audioOctaveAlt: boolean;
 }
 
@@ -66,6 +69,8 @@ export function createInitialFlowState(persisted?: Partial<PersistedFlowFields>)
     blitzCleanFastCount: 0,
     blitzLengthCurrent: FIRST_BLITZ_LENGTH,
     lastTag: null,
+    recentTags: [],
+    recentFamilies: [],
     retestQueue: [],
     audioStep: 0,
     audioOctaveAlt: false,
@@ -92,26 +97,87 @@ export interface NextFlowPick {
   state: FlowState;
 }
 
-function pickSoftballTag(
+function pushHistory(state: FlowState, tag: SkillTag): void {
+  state.lastTag = tag;
+  state.recentTags = [...state.recentTags, tag].slice(-15);
+  state.recentFamilies = [...state.recentFamilies, SKILL_FAMILY[tag]].slice(-6);
+}
+
+function getBlockedFamily(recentFamilies: readonly SkillFamily[]): SkillFamily | null {
+  if (recentFamilies.length < 2) return null;
+  const a = recentFamilies[recentFamilies.length - 1];
+  const b = recentFamilies[recentFamilies.length - 2];
+  return a === b ? a : null;
+}
+
+/**
+ * Rolling diversity filter with graceful fallback:
+ *  1. 3-Q tag cooldown (no repeat within last 3 questions)
+ *  2. Max 3 appearances per tag in last 15 questions
+ *  3. Max 2 consecutive questions from the same SkillFamily
+ */
+export function filterByDiversity(
+  pool: readonly SkillTag[],
+  recentTags: readonly SkillTag[],
+  recentFamilies: readonly SkillFamily[]
+): SkillTag[] {
+  if (pool.length <= 1) return [...pool];
+  const cooldownSet = new Set(recentTags.slice(-3));
+  const counts = new Map<SkillTag, number>();
+  for (const t of recentTags) counts.set(t, (counts.get(t) ?? 0) + 1);
+  const blockedFamily = getBlockedFamily(recentFamilies);
+
+  const strict = pool.filter(
+    (t) =>
+      !cooldownSet.has(t) &&
+      (counts.get(t) ?? 0) < 3 &&
+      (blockedFamily === null || SKILL_FAMILY[t] !== blockedFamily)
+  );
+  if (strict.length > 0) return strict;
+
+  const noFamily = pool.filter((t) => !cooldownSet.has(t) && (counts.get(t) ?? 0) < 3);
+  if (noFamily.length > 0) return noFamily;
+
+  const cooldownOnly = pool.filter((t) => !cooldownSet.has(t));
+  if (cooldownOnly.length > 0) return cooldownOnly;
+
+  const last = recentTags[recentTags.length - 1];
+  const notLast = pool.filter((t) => t !== last);
+  return notLast.length > 0 ? notLast : [...pool];
+}
+
+function pickComfortTag(
   statsMap: Map<SkillTag, SkillStat>,
-  lastTag: SkillTag | null,
+  state: FlowState,
   rng: () => number
 ): SkillTag {
-  const tier1 = ENDLESS_SKILL_TAGS.filter((t) => SKILL_TIERS[t] === 1);
-  const mastered = tier1.filter((t) => (statsMap.get(t)?.rollingAccuracy ?? 0) >= 0.85);
-  const basePool = mastered.length >= 2 ? mastered : tier1;
-  const filtered = lastTag && basePool.length > 1 ? basePool.filter((t) => t !== lastTag) : basePool;
+  const masteredComfort = ENDLESS_SKILL_TAGS.filter((t) => {
+    if (SKILL_TIERS[t] > 3) return false;
+    const s = statsMap.get(t);
+    return !!s && s.attemptsCount >= 5 && s.rollingAccuracy >= 0.85;
+  });
+
+  let basePool: SkillTag[];
+  if (masteredComfort.length >= 8) {
+    basePool = masteredComfort;
+  } else {
+    const tier1 = ENDLESS_SKILL_TAGS.filter((t) => SKILL_TIERS[t] === 1);
+    const tier1Mastered = tier1.filter((t) => (statsMap.get(t)?.rollingAccuracy ?? 0) >= 0.85);
+    basePool = tier1Mastered.length >= 4 ? tier1Mastered : tier1;
+  }
+
+  const filtered = filterByDiversity(basePool, state.recentTags, state.recentFamilies);
   return filtered[Math.floor(rng() * filtered.length)];
 }
 
 /**
  * Selects the next question tag + FlowCardKind enforcing:
- *  - 2-question cold-launch warmup
+ *  - 2-question mastery-scaled warmup
  *  - Active BLITZ burst (5 Qs first time, 4 Qs subsequent w/ 50% weak/frontier)
  *  - Softball recovery (1 on miss, 2 on consecutive double-miss; 0 on slow grind)
  *  - Expanding cross-session retest due (24h -> 3d -> 7d)
  *  - PRD Golden Card (~6.69 eligible Qs, 4-Q cooldown, 65% missed-sibling Redemption)
- *  - Pattern variety (no back-to-back duplicate tag)
+ *  - Rolling diversity filter (3-Q tag cooldown, max 3/15, max 2 consecutive family)
  */
 export function selectNextFlowPick(
   prev: FlowState,
@@ -121,14 +187,18 @@ export function selectNextFlowPick(
 ): NextFlowPick {
   const next: FlowState = {
     ...prev,
+    recentTags: [...prev.recentTags],
+    recentFamilies: [...prev.recentFamilies],
     retestQueue: [...prev.retestQueue],
   };
 
-  // 1. Cold-launch warmup (2 fast Tier 1 wins)
+  const recentCooldown = new Set(next.recentTags.slice(-3));
+
+  // 1. Cold-launch warmup (2 fast comfort wins, scales with mastery)
   if (next.warmupRemaining > 0) {
     next.warmupRemaining -= 1;
-    const tag = pickSoftballTag(statsMap, next.lastTag, rng);
-    next.lastTag = tag;
+    const tag = pickComfortTag(statsMap, next, rng);
+    pushHistory(next, tag);
     return { tag, kind: 'warmup', cardMult: 1, state: next };
   }
 
@@ -138,26 +208,21 @@ export function selectNextFlowPick(
     const isSubsequent = next.blitzCountThisSession >= 2;
     let tag: SkillTag;
     if (isSubsequent && rng() < 0.5) {
-      // Subsequent BLITZes draw 50% from current-tier weak/frontier for real pedagogy
-      const sel = selectAdaptiveTag(statsMap, rng, nowMs, ENDLESS_SKILL_TAGS);
+      const candidates = filterByDiversity(ENDLESS_SKILL_TAGS, next.recentTags, next.recentFamilies);
+      const sel = selectAdaptiveTag(statsMap, rng, nowMs, candidates);
       tag = sel.tag;
     } else {
-      const unlocked = getUnlockedMaxTier(statsMap, ENDLESS_SKILL_TAGS);
-      const comfortMax = Math.max(1, unlocked - 1);
-      const pool = ENDLESS_SKILL_TAGS.filter((t) => SKILL_TIERS[t] <= comfortMax && t !== next.lastTag);
-      tag = pool.length > 0
-        ? pool[Math.floor(rng() * pool.length)]
-        : pickSoftballTag(statsMap, next.lastTag, rng);
+      tag = pickComfortTag(statsMap, next, rng);
     }
-    next.lastTag = tag;
+    pushHistory(next, tag);
     return { tag, kind: 'blitz', cardMult: 2, state: next };
   }
 
   // 3. Miss Softball Recovery (1 on miss, 2 on consecutive double-miss)
   if (next.softballRemaining > 0) {
     next.softballRemaining -= 1;
-    const tag = pickSoftballTag(statsMap, next.lastTag, rng);
-    next.lastTag = tag;
+    const tag = pickComfortTag(statsMap, next, rng);
+    pushHistory(next, tag);
     return { tag, kind: 'softball', cardMult: 1, state: next };
   }
 
@@ -171,8 +236,10 @@ export function selectNextFlowPick(
       next.goldenPrdN = 0;
       next.goldenCooldown = GOLDEN_COOLDOWN_QS;
 
-      // 65% chance Redemption Gold from ripe retest queue
-      const ripeIdx = next.retestQueue.findIndex((r) => r.readyAtQ <= next.questionIndex);
+      // 65% chance Redemption Gold from ripe retest queue (respecting 3-Q cooldown)
+      const ripeIdx = next.retestQueue.findIndex(
+        (r) => r.readyAtQ <= next.questionIndex && !recentCooldown.has(r.tag)
+      );
       let tag: SkillTag;
       if (ripeIdx >= 0 && rng() < 0.65) {
         tag = next.retestQueue.splice(ripeIdx, 1)[0].tag;
@@ -188,42 +255,41 @@ export function selectNextFlowPick(
           'comp_frac_pct_anchor',
         ];
         const unlocked = getUnlockedMaxTier(statsMap, ENDLESS_SKILL_TAGS);
-        const eligible = shortcuts.filter((t) => SKILL_TIERS[t] <= Math.max(2, unlocked) && t !== next.lastTag);
+        const tierOk = shortcuts.filter((t) => SKILL_TIERS[t] <= Math.max(2, unlocked));
+        const eligible = filterByDiversity(tierOk, next.recentTags, next.recentFamilies);
         tag = eligible[Math.floor(rng() * eligible.length)] ?? 'sq_ending_5';
       }
-      next.lastTag = tag;
+      pushHistory(next, tag);
       return { tag, kind: 'golden', cardMult: 3, state: next };
     }
   }
 
-  // 5. In-session ripe retest (~5 Qs after miss)
-  const ripeIdx = next.retestQueue.findIndex((r) => r.readyAtQ <= next.questionIndex);
+  // 5. In-session ripe retest (~5 Qs after miss, delayed if on 3-Q cooldown)
+  const ripeIdx = next.retestQueue.findIndex(
+    (r) => r.readyAtQ <= next.questionIndex && !recentCooldown.has(r.tag)
+  );
   if (ripeIdx >= 0) {
     const tag = next.retestQueue.splice(ripeIdx, 1)[0].tag;
-    next.lastTag = tag;
+    pushHistory(next, tag);
     return { tag, kind: 'retest', cardMult: 1, state: next };
   }
 
   // 6. Cross-session expanding spaced-repetition follow-up (24h -> 3d -> 7d)
-  const crossDue = ENDLESS_SKILL_TAGS.filter((t) => {
+  const crossDueRaw = ENDLESS_SKILL_TAGS.filter((t) => {
     const s = statsMap.get(t);
-    return s && s.nextRetestAt > 0 && s.nextRetestAt <= nowMs && t !== next.lastTag;
+    return s && s.nextRetestAt > 0 && s.nextRetestAt <= nowMs && !recentCooldown.has(t);
   });
-  if (crossDue.length > 0 && rng() < 0.35) {
-    const tag = crossDue[Math.floor(rng() * crossDue.length)];
-    next.lastTag = tag;
+  if (crossDueRaw.length > 0 && rng() < 0.35) {
+    const crossFiltered = filterByDiversity(crossDueRaw, next.recentTags, next.recentFamilies);
+    const tag = crossFiltered[Math.floor(rng() * crossFiltered.length)];
+    pushHistory(next, tag);
     return { tag, kind: 'retest', cardMult: 1, state: next };
   }
 
-  // 7. Standard adaptive selection with variety guard (never same tag back-to-back)
-  const candidates = ENDLESS_SKILL_TAGS.filter((t) => t !== next.lastTag);
-  const sel = selectAdaptiveTag(
-    statsMap,
-    rng,
-    nowMs,
-    candidates.length > 0 ? candidates : ENDLESS_SKILL_TAGS
-  );
-  next.lastTag = sel.tag;
+  // 7. Standard adaptive selection with full rolling diversity filter
+  const candidates = filterByDiversity(ENDLESS_SKILL_TAGS, next.recentTags, next.recentFamilies);
+  const sel = selectAdaptiveTag(statsMap, rng, nowMs, candidates);
+  pushHistory(next, sel.tag);
   return { tag: sel.tag, kind: 'normal', cardMult: 1, state: next };
 }
 

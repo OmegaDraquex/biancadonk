@@ -1,18 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import Constants from 'expo-constants';
 import * as Haptics from 'expo-haptics';
-import { ArrowRight, HelpCircle, Settings, Sparkles, Zap } from 'lucide-react-native';
+import { ArrowRight, ChevronRight, HelpCircle, Settings, Sparkles, Zap } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { soundEngine } from '@/audio/soundEngine';
-import { syncOnBackgroundIfDirty } from '@/cloud/driveSync';
 import { NumericKeypad } from '@/components/NumericKeypad';
 import { SettingsModal } from '@/components/SettingsModal';
 import { StimulusDisplay } from '@/components/StimulusDisplay';
@@ -36,6 +33,7 @@ import {
 import {
   computeCapsuleCost,
   computeSparksEarned,
+  formatCompactSparks,
   formatMultiplierFromBps,
 } from '@/engine/economy';
 import {
@@ -46,7 +44,10 @@ import {
   selectNextFlowPick,
   type FlowState,
 } from '@/engine/flowDirector';
-import { createRng, generateProblemForTag } from '@/engine/generator';
+import {
+  createRng,
+  generateDistinctProblemForTag,
+} from '@/engine/generator';
 import {
   applyKeyPress,
   createKeypadState,
@@ -67,8 +68,10 @@ import type {
   WorkedSolution,
 } from '@/engine/types';
 import { useSettingsStore } from '@/store/settingsStore';
-import { MONO_FONT } from '@/theme/tokens';
+import { NUM_FONT } from '@/theme/tokens';
 import { useTheme } from '@/theme/useTheme';
+
+const PROMPT_DEDUP_CAP = 40;
 
 function extractFactPair(problem: Problem): [number, number] | null {
   if (problem.operation === 'mul' && problem.operands.length === 2) {
@@ -85,32 +88,37 @@ function extractFactPair(problem: Problem): [number, number] | null {
   return null;
 }
 
-function resolveInputMode(problem: Problem): InputMode {
-  return problem.decimalPlaces > 0 || problem.allowNegative ? 'submit' : 'auto_advance';
-}
-
 export default function EndlessTrainerScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const soundEnabled = useSettingsStore((s) => s.soundEnabled);
   const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
+  const autoAdvanceIntegers = useSettingsStore((s) => s.autoAdvanceIntegers);
+  const leftHandedKeypad = useSettingsStore((s) => s.leftHandedKeypad);
 
   const rngRef = useRef(createRng());
   const statsMapRef = useRef<Map<SkillTag, SkillStat>>(getSkillStatsMap());
   const flowRef = useRef<FlowState>(createInitialFlowState(getPersistedFlow()));
   const econRef = useRef<EconomyState>(getEconomyState());
+  const recentPromptsRef = useRef<string[]>([]);
   const problemStartRef = useRef<number>(Date.now());
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevTierRef = useRef<number>(getUnlockedMaxTier(statsMapRef.current));
 
+  const recordPromptKey = useCallback((tag: SkillTag, prompt: string) => {
+    const key = `${tag}::${prompt}`;
+    recentPromptsRef.current = [...recentPromptsRef.current, key].slice(-PROMPT_DEDUP_CAP);
+  }, []);
+
   const buildNext = useCallback(() => {
     const pick = selectNextFlowPick(flowRef.current, statsMapRef.current, rngRef.current);
     flowRef.current = pick.state;
-    const prob = generateProblemForTag(pick.tag, rngRef.current);
+    const prob = generateDistinctProblemForTag(pick.tag, rngRef.current, recentPromptsRef.current);
+    recordPromptKey(pick.tag, prob.prompt);
     problemStartRef.current = Date.now();
     return { problem: prob, flowKind: pick.kind, cardMult: pick.cardMult, tag: pick.tag };
-  }, []);
+  }, [recordPromptKey]);
 
   const initialRef = useRef<ReturnType<typeof buildNext> | null>(null);
   if (!initialRef.current) {
@@ -135,6 +143,7 @@ export default function EndlessTrainerScreen() {
 
   const capsuleCost = computeCapsuleCost(economy.mPersistBps);
   const capsuleReady = economy.sparks >= capsuleCost;
+  const pillFillPct = Math.min(100, Math.round((economy.sparks / Math.max(1, capsuleCost)) * 100));
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -142,18 +151,11 @@ export default function EndlessTrainerScreen() {
     toastTimerRef.current = setTimeout(() => {
       setToast(null);
       toastTimerRef.current = null;
-    }, 1200);
+    }, 1300);
   }, []);
 
   useEffect(() => {
-    const appVersion = Constants.expoConfig?.version ?? '2.0.0-alpha.5';
-    const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'background' || nextState === 'inactive') {
-        void syncOnBackgroundIfDirty(appVersion);
-      }
-    });
     return () => {
-      sub.remove();
       if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
@@ -171,6 +173,25 @@ export default function EndlessTrainerScreen() {
     setBlitzRemaining(flowRef.current.blitzRemaining);
   }, [buildNext]);
 
+  const advanceToSimilar = useCallback(
+    (tag: SkillTag) => {
+      const prob = generateDistinctProblemForTag(tag, rngRef.current, recentPromptsRef.current);
+      recordPromptKey(tag, prob.prompt);
+      problemStartRef.current = Date.now();
+      setProblem(prob);
+      setFlowKind('normal');
+      setCardMult(1);
+      setActiveTag(tag);
+      setKeypad(createKeypadState());
+      setSolution(null);
+      setNearMiss(null);
+    },
+    [recordPromptKey]
+  );
+
+  const isDecimalOrSigned = problem.decimalPlaces > 0 || problem.allowNegative;
+  const inputMode: InputMode = !autoAdvanceIntegers || isDecimalOrSigned ? 'submit' : 'auto_advance';
+
   const commitOutcome = useCallback(
     (params: {
       isCorrect: boolean;
@@ -180,7 +201,7 @@ export default function EndlessTrainerScreen() {
     }) => {
       const nowMs = Date.now();
       const rawMs = Math.max(100, nowMs - problemStartRef.current);
-      const priorMs = problem.priorMs ?? computeProblemPriorMs(problem);
+      const priorMs = computeProblemPriorMs(problem, params.inputMode === 'submit');
       const targetMs = computeDynamicTargetMs(priorMs, statsMapRef.current.get(activeTag));
       const clampedMs = Math.min(rawMs, computeAfkCapMs(priorMs));
       const pace = classifyPaceBand(clampedMs, targetMs, params.firstTryClean);
@@ -255,7 +276,7 @@ export default function EndlessTrainerScreen() {
       } else if (flowOut.toast) {
         showToast(flowOut.toast);
       } else if (params.isCorrect && isFast && params.firstTryClean) {
-        showToast(`+${sparksEarned.toLocaleString()} ✦`);
+        showToast(`+${sparksEarned.toLocaleString('en-US')} ✦`);
       }
 
       // Sensory juice
@@ -277,8 +298,6 @@ export default function EndlessTrainerScreen() {
     },
     [activeTag, cardMult, flowKind, hapticsEnabled, problem, showToast, soundEnabled]
   );
-
-  const inputMode = resolveInputMode(problem);
 
   const handleKeyPress = useCallback(
     (event: KeyEvent) => {
@@ -314,7 +333,7 @@ export default function EndlessTrainerScreen() {
     [advanceToNext, commitOutcome, inputMode, keypad, problem, solution]
   );
 
-  const handleShowHow = () => {
+  const revealShowHow = useCallback(() => {
     if (solution !== null || keypad.status !== 'typing') return;
     setNearMiss(null);
     setSolution(explainProblem(problem));
@@ -324,27 +343,12 @@ export default function EndlessTrainerScreen() {
       inputMode: 'show_how',
       firstTryClean: false,
     });
-  };
-
-  const handleProgressRestored = () => {
-    if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
-    useSettingsStore.getState().hydrate();
-    statsMapRef.current = getSkillStatsMap();
-    flowRef.current = createInitialFlowState(getPersistedFlow());
-    econRef.current = getEconomyState();
-    prevTierRef.current = getUnlockedMaxTier(statsMapRef.current);
-    setEconomy(econRef.current);
-    setOwned(getOwnedCollectibles());
-    setSurgePct(flowRef.current.surgePct);
-    setRunMult(getRunMultiplier(flowRef.current));
-    setBlitzRemaining(flowRef.current.blitzRemaining);
-    advanceToNext();
-    showToast('Cloud save restored!');
-  };
+  }, [commitOutcome, keypad.buffer, keypad.status, problem, solution]);
 
   const handleResetAll = () => {
     if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
     resetAllProgress();
+    recentPromptsRef.current = [];
     statsMapRef.current = getSkillStatsMap();
     flowRef.current = createInitialFlowState();
     econRef.current = getEconomyState();
@@ -360,6 +364,7 @@ export default function EndlessTrainerScreen() {
 
   const isBlitz = flowKind === 'blitz';
   const surgeColor = isBlitz ? '#38BDF8' : '#34D399';
+  const runMultLabel = `${runMult % 1 === 0 ? runMult.toFixed(0) : runMult.toFixed(2)}×`;
 
   return (
     <View
@@ -367,57 +372,103 @@ export default function EndlessTrainerScreen() {
         styles.screen,
         {
           backgroundColor: theme.bg.canvas,
-          paddingTop: insets.top,
-          paddingBottom: Math.max(8, insets.bottom),
+          paddingTop: Math.max(insets.top, 8),
+          paddingBottom: Math.max(insets.bottom, 12),
         },
       ]}
     >
-      {/* Ultra-minimal Top Bar (Sparks/Vault + Settings) */}
+      {/* Ultra-minimal Top Bar (48dp invisible hit boxes, Violet capsule-ready pill, zero pulse) */}
       <View style={styles.topBar}>
         <Pressable
           onPressIn={() => setVaultOpen(true)}
-          style={({ pressed }) => [
-            styles.econPill,
-            {
-              backgroundColor: capsuleReady ? 'rgba(245, 158, 11, 0.16)' : theme.bg.surface,
-              borderColor: capsuleReady ? '#F59E0B' : theme.border.subtle,
-              opacity: pressed ? 0.8 : 1,
-            },
-          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Open Vault"
+          style={styles.pillHitTarget}
         >
-          <Sparkles size={14} color={capsuleReady ? '#FBBF24' : theme.accent.primary} />
-          <Text style={[styles.sparksNum, { color: capsuleReady ? '#FDE68A' : theme.text.primary }]}>
-            {economy.sparks.toLocaleString()}
-          </Text>
-          <Text style={[styles.multText, { color: theme.text.muted }]}>
-            {formatMultiplierFromBps(economy.mPersistBps)}
-          </Text>
-          {economy.activeBoost && economy.activeBoost.remainingQuestions > 0 && (
-            <View style={[styles.boostChip, { backgroundColor: theme.accent.soft }]}>
-              <Zap size={10} color={theme.accent.primary} />
-              <Text style={[styles.boostChipText, { color: theme.accent.primary }]}>
-                {economy.activeBoost.remainingQuestions}
-              </Text>
-            </View>
-          )}
-        </Pressable>
-
-        <View style={styles.topRight}>
-          <Text style={[styles.runPill, { color: runMult >= 2 ? theme.accent.primary : theme.text.muted }]}>
-            ×{runMult.toFixed(runMult % 1 === 0 ? 0 : 2)}
-          </Text>
-          <Pressable
-            onPressIn={() => setSettingsOpen(true)}
-            style={({ pressed }) => [
-              styles.gearBtn,
+          <View
+            style={[
+              styles.econPill,
               {
-                backgroundColor: theme.bg.surface,
-                borderColor: theme.border.subtle,
-                opacity: pressed ? 0.78 : 1,
+                backgroundColor: capsuleReady ? theme.violet.fill : theme.bg.surface,
+                borderColor: capsuleReady ? theme.violet.border : theme.border.subtle,
               },
             ]}
           >
-            <Settings size={17} color={theme.text.secondary} />
+            <Sparkles
+              size={14}
+              color={capsuleReady ? theme.violet.border : theme.accent.primary}
+            />
+            <Text
+              style={[
+                styles.sparksNum,
+                { color: capsuleReady ? theme.violet.text : theme.text.primary },
+              ]}
+            >
+              {formatCompactSparks(economy.sparks)}
+            </Text>
+            <Text
+              style={[
+                styles.multText,
+                { color: capsuleReady ? theme.violet.subMult : theme.text.muted },
+              ]}
+            >
+              {formatMultiplierFromBps(economy.mPersistBps)}
+            </Text>
+            {economy.activeBoost && economy.activeBoost.remainingQuestions > 0 && (
+              <View style={[styles.boostChip, { backgroundColor: theme.accent.soft }]}>
+                <Zap size={10} color={theme.accent.primary} />
+                <Text style={[styles.boostChipText, { color: theme.accent.primary }]}>
+                  {economy.activeBoost.remainingQuestions}
+                </Text>
+              </View>
+            )}
+            {capsuleReady && <View style={[styles.readyDot, { backgroundColor: theme.violet.border }]} />}
+            <ChevronRight
+              size={14}
+              color={capsuleReady ? theme.violet.text : theme.text.muted}
+            />
+
+            {/* Quiet 2dp bottom capsule fill bar */}
+            <View style={styles.pillProgressTrack}>
+              <View
+                style={[
+                  styles.pillProgressFill,
+                  {
+                    width: `${pillFillPct}%`,
+                    backgroundColor: capsuleReady ? theme.violet.border : theme.accent.primary,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+        </Pressable>
+
+        <View style={styles.topRight}>
+          <Text
+            style={[
+              styles.runPill,
+              { color: runMult >= 2 ? theme.accent.primary : theme.text.muted },
+            ]}
+          >
+            {runMultLabel}
+          </Text>
+          <Pressable
+            onPressIn={() => setSettingsOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Open Settings"
+            style={styles.gearHitTarget}
+          >
+            <View
+              style={[
+                styles.gearBtn,
+                {
+                  backgroundColor: theme.bg.surface,
+                  borderColor: theme.border.subtle,
+                },
+              ]}
+            >
+              <Settings size={18} color={theme.text.secondary} />
+            </View>
           </Pressable>
         </View>
       </View>
@@ -435,37 +486,75 @@ export default function EndlessTrainerScreen() {
         />
       </View>
 
-      {/* Center Stage (Prompt + Inline WorkedStepCard OR Show How) */}
-      <View style={styles.stage}>
-        <View style={styles.toastSlot}>
-          {toast && (
-            <View style={[styles.toastPill, { backgroundColor: theme.bg.elevated, borderColor: theme.border.strong }]}>
-              <Text style={[styles.toastText, { color: theme.text.primary }]}>{toast}</Text>
+      {/* Active Solve Stage vs. Show How Stage */}
+      {solution === null ? (
+        <>
+          <View style={styles.activeStage}>
+            <View style={styles.toastSlot}>
+              {toast && (
+                <View
+                  style={[
+                    styles.toastPill,
+                    { backgroundColor: theme.bg.elevated, borderColor: theme.border.strong },
+                  ]}
+                >
+                  <Text style={[styles.toastText, { color: theme.text.primary }]}>{toast}</Text>
+                </View>
+              )}
             </View>
-          )}
-        </View>
 
-        {solution === null ? (
-          <View style={styles.solvingWrap}>
-            <StimulusDisplay
-              problem={problem}
-              keypad={keypad}
-              flowKind={flowKind}
-              blitzRemaining={blitzRemaining}
-              runMult={runMult}
-            />
-            <Pressable
-              onPressIn={handleShowHow}
-              style={({ pressed }) => [styles.showHowBtn, { opacity: pressed ? 0.6 : 0.8 }]}
-            >
-              <HelpCircle size={14} color={theme.text.muted} />
-              <Text style={[styles.showHowText, { color: theme.text.muted }]}>Show How</Text>
-            </Pressable>
+            {/* Bottom-up anchor shrinks ? -> Row 0 eye travel */}
+            <View style={styles.solvingWrap}>
+              <StimulusDisplay
+                problem={problem}
+                keypad={keypad}
+                flowKind={flowKind}
+                blitzRemaining={blitzRemaining}
+                runMult={runMult}
+              />
+
+              <Pressable
+                onPressIn={() => {
+                  if (isBlitz) {
+                    showToast('Hold Show How to reveal (ends 2×)');
+                  } else {
+                    revealShowHow();
+                  }
+                }}
+                onLongPress={() => {
+                  if (isBlitz) revealShowHow();
+                }}
+                delayLongPress={300}
+                accessibilityRole="button"
+                accessibilityLabel={isBlitz ? 'Hold to show solution (ends 2x)' : 'Show How'}
+                style={({ pressed }) => [
+                  styles.showHowBtn,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <HelpCircle size={15} color={theme.text.muted} />
+                <Text style={[styles.showHowText, { color: theme.text.muted }]}>
+                  {isBlitz ? 'Show How (ends 2×)' : 'Show How'}
+                </Text>
+              </Pressable>
+            </View>
           </View>
-        ) : (
+
+          {/* Fixed Zero-Shift 4-Column Calculator Keypad */}
+          <NumericKeypad
+            inputMode={inputMode}
+            allowDecimal={problem.decimalPlaces > 0}
+            allowNegative={problem.allowNegative}
+            leftHanded={leftHandedKeypad}
+            onKeyPress={handleKeyPress}
+          />
+        </>
+      ) : (
+        /* Show How Mode: dead keypad completely UNMOUNTED, Next → pinned to thumb zone */
+        <View style={styles.showHowScreen}>
           <ScrollView
-            style={{ width: '100%' }}
-            contentContainerStyle={styles.revealWrap}
+            style={{ flex: 1, width: '100%' }}
+            contentContainerStyle={styles.revealScroll}
             showsVerticalScrollIndicator={false}
           >
             {nearMiss && (
@@ -473,9 +562,17 @@ export default function EndlessTrainerScreen() {
                 <Text style={styles.nearMissText}>{nearMiss.label}</Text>
               </View>
             )}
-            <WorkedStepCard solution={solution} compact />
+            <WorkedStepCard
+              prompt={problem.prompt}
+              solution={solution}
+              onPracticeSimilar={() => advanceToSimilar(activeTag)}
+            />
+          </ScrollView>
+
+          <View style={styles.nextFooter}>
             <Pressable
               onPressIn={advanceToNext}
+              accessibilityRole="button"
               style={({ pressed }) => [
                 styles.nextBtn,
                 {
@@ -485,20 +582,11 @@ export default function EndlessTrainerScreen() {
               ]}
             >
               <Text style={[styles.nextText, { color: theme.text.inverse }]}>Next</Text>
-              <ArrowRight size={18} color={theme.text.inverse} />
+              <ArrowRight size={19} color={theme.text.inverse} />
             </Pressable>
-          </ScrollView>
-        )}
-      </View>
-
-      {/* Fixed Zero-Shift 4×4 Calculator Keypad */}
-      <NumericKeypad
-        inputMode={inputMode}
-        allowDecimal={problem.decimalPlaces > 0}
-        allowNegative={problem.allowNegative}
-        onKeyPress={handleKeyPress}
-        disabled={solution !== null}
-      />
+          </View>
+        </View>
+      )}
 
       {/* Lightweight Vault Overlay */}
       <VaultModal
@@ -518,7 +606,6 @@ export default function EndlessTrainerScreen() {
       <SettingsModal
         visible={settingsOpen}
         onResetAll={handleResetAll}
-        onProgressRestored={handleProgressRestored}
         onClose={() => setSettingsOpen(false)}
       />
     </View>
@@ -533,28 +620,34 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    minHeight: 52,
+  },
+  pillHitTarget: {
+    minHeight: 48,
+    justifyContent: 'center',
   },
   econPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     borderWidth: 1,
     borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    height: 36,
+    overflow: 'hidden',
   },
   sparksNum: {
-    fontFamily: MONO_FONT,
-    fontSize: 14,
+    fontFamily: NUM_FONT,
+    fontSize: 13.5,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
   multText: {
-    fontFamily: MONO_FONT,
+    fontFamily: NUM_FONT,
     fontSize: 11,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   boostChip: {
     flexDirection: 'row',
@@ -565,24 +658,47 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   boostChipText: {
-    fontFamily: MONO_FONT,
+    fontFamily: NUM_FONT,
     fontSize: 10,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  readyDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  pillProgressTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 2,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  pillProgressFill: {
+    height: 2,
   },
   topRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 4,
   },
   runPill: {
-    fontFamily: MONO_FONT,
+    fontFamily: NUM_FONT,
     fontSize: 13,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
+  gearHitTarget: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   gearBtn: {
-    width: 34,
-    height: 34,
+    width: 36,
+    height: 36,
     borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
@@ -595,73 +711,86 @@ const styles = StyleSheet.create({
   surgeFill: {
     height: 3,
   },
-  stage: {
+  activeStage: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
     paddingHorizontal: 14,
+    justifyContent: 'space-between',
+    paddingBottom: 20,
   },
   toastSlot: {
-    height: 30,
+    height: 34,
     justifyContent: 'center',
     alignItems: 'center',
+    marginTop: 8,
   },
   toastPill: {
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingVertical: 5,
   },
   toastText: {
-    fontFamily: MONO_FONT,
-    fontSize: 11,
+    fontFamily: NUM_FONT,
+    fontSize: 11.5,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   solvingWrap: {
     width: '100%',
     alignItems: 'center',
-    gap: 18,
+    gap: 10,
   },
   showHowBtn: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
   },
   showHowText: {
     fontSize: 13,
     fontWeight: '600',
   },
-  revealWrap: {
+  showHowScreen: {
+    flex: 1,
+    paddingHorizontal: 14,
+  },
+  revealScroll: {
+    paddingTop: 14,
+    paddingBottom: 12,
     gap: 10,
-    paddingVertical: 6,
   },
   nearMissPill: {
     alignSelf: 'center',
     borderRadius: 999,
     paddingHorizontal: 12,
-    paddingVertical: 4,
-    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    paddingVertical: 5,
+    backgroundColor: 'rgba(245, 185, 66, 0.14)',
     borderWidth: 1,
-    borderColor: '#F59E0B',
+    borderColor: '#F5B942',
   },
   nearMissText: {
-    fontFamily: MONO_FONT,
-    fontSize: 11,
+    fontFamily: NUM_FONT,
+    fontSize: 11.5,
     fontWeight: '700',
-    color: '#FBBF24',
+    color: '#FDE68A',
+  },
+  nextFooter: {
+    paddingTop: 8,
+    paddingBottom: 6,
   },
   nextBtn: {
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    borderRadius: 12,
-    paddingVertical: 13,
+    gap: 8,
+    borderRadius: 14,
+    paddingVertical: 14,
   },
   nextText: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
   },
 });

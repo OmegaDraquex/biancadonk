@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 export type ThemeName = 'obsidian' | 'light' | 'monochrome';
 
 export interface ThemeTokens {
@@ -22,6 +24,29 @@ export interface ThemeTokens {
   accent: {
     primary: string;
     soft: string;
+  };
+  violet: {
+    border: string;
+    fill: string;
+    text: string;
+    subMult: string;
+    ctaBg: string;
+    ctaText: string;
+  };
+  showHowAccent: string;
+  disabled: {
+    btnBg: string;
+    btnText: string;
+    keyBg: string;
+    keyBorder: string;
+    keyText: string;
+  };
+  rarity: {
+    plain: string;
+    silver: string;
+    gold: string;
+    footerBg: string;
+    subText: string;
   };
   state: {
     automatic: string;
@@ -48,13 +73,36 @@ export const THEMES: Record<ThemeName, ThemeTokens> = {
     },
     text: {
       primary: '#E6EDF5',
-      secondary: '#8FA0B5',
-      muted: '#5D6E82',
+      secondary: '#A8B5C7',
+      muted: '#8E9BAA',
       inverse: '#0B0F14',
     },
     accent: {
       primary: '#34D399',
       soft: 'rgba(52, 211, 153, 0.14)',
+    },
+    violet: {
+      border: '#C084FC',
+      fill: '#231830',
+      text: '#E9D5FF',
+      subMult: '#C8B898',
+      ctaBg: '#9333EA',
+      ctaText: '#FFFFFF',
+    },
+    showHowAccent: '#A78BFA',
+    disabled: {
+      btnBg: '#1E2836',
+      btnText: '#8392A6',
+      keyBg: '#111720',
+      keyBorder: '#2E3A4A',
+      keyText: '#6B788A',
+    },
+    rarity: {
+      plain: '#55657A',
+      silver: '#9FB0C4',
+      gold: '#F5B942',
+      footerBg: '#141923',
+      subText: '#A8B5C7',
     },
     state: {
       automatic: '#10B981',
@@ -74,18 +122,41 @@ export const THEMES: Record<ThemeName, ThemeTokens> = {
       overlay: 'rgba(246, 247, 249, 0.94)',
     },
     border: {
-      subtle: '#D7DEE7',
-      strong: '#B7C4D4',
+      subtle: '#CBD5E1',
+      strong: '#94A3B8',
     },
     text: {
       primary: '#111827',
-      secondary: '#526071',
-      muted: '#7B8A9C',
+      secondary: '#374151',
+      muted: '#596778',
       inverse: '#FFFFFF',
     },
     accent: {
       primary: '#059669',
       soft: 'rgba(5, 150, 105, 0.12)',
+    },
+    violet: {
+      border: '#7C3AED',
+      fill: '#F3E8FF',
+      text: '#4C1D95',
+      subMult: '#5B4E37',
+      ctaBg: '#7C3AED',
+      ctaText: '#FFFFFF',
+    },
+    showHowAccent: '#6D28D9',
+    disabled: {
+      btnBg: '#E2E8F0',
+      btnText: '#475569',
+      keyBg: '#F1F5F9',
+      keyBorder: '#CBD5E1',
+      keyText: '#64748B',
+    },
+    rarity: {
+      plain: '#64748B',
+      silver: '#475569',
+      gold: '#B45309',
+      footerBg: '#141923',
+      subText: '#A8B5C7',
     },
     state: {
       automatic: '#059669',
@@ -106,26 +177,51 @@ export const THEMES: Record<ThemeName, ThemeTokens> = {
     },
     border: {
       subtle: '#2A2A30',
-      strong: '#3F3F46',
+      strong: '#484852',
     },
     text: {
       primary: '#F4F4F5',
-      secondary: '#A1A1AA',
-      muted: '#6B6B73',
+      secondary: '#B4B4BC',
+      muted: '#9A9AA3',
       inverse: '#09090B',
     },
     accent: {
       primary: '#E4E4E7',
-      soft: 'rgba(228, 228, 231, 0.12)',
+      soft: 'rgba(228, 228, 231, 0.14)',
+    },
+    violet: {
+      border: '#C084FC',
+      fill: '#201829',
+      text: '#E9D5FF',
+      subMult: '#C8B898',
+      ctaBg: '#9333EA',
+      ctaText: '#FFFFFF',
+    },
+    showHowAccent: '#C4B5FD',
+    disabled: {
+      btnBg: '#1E1E24',
+      btnText: '#94949E',
+      keyBg: '#111115',
+      keyBorder: '#32323B',
+      keyText: '#767680',
+    },
+    rarity: {
+      plain: '#62626E',
+      silver: '#B4B4C0',
+      gold: '#F5B942',
+      footerBg: '#141923',
+      subText: '#A8B5C7',
     },
     state: {
       automatic: '#FAFAFA',
-      fluent: '#A1A1AA',
-      developing: '#71717A',
-      miss: '#52525B',
+      fluent: '#B4B4BC',
+      developing: '#D4D4D8',
+      miss: '#F87171',
       unseen: '#27272A',
     },
   },
 };
 
-export const MONO_FONT = 'monospace';
+// Geometric sans with tabular-nums fixes monospace punctuation holes (: / ,) and '1' drift
+export const MONO_FONT = Platform.select({ android: 'sans-serif', default: 'System' });
+export const NUM_FONT = MONO_FONT;

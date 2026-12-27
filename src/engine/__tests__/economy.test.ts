@@ -6,6 +6,7 @@ import {
   computeCapsuleCost,
   computePersistBps,
   computeSparksEarned,
+  formatCompactSparks,
   formatMultiplierFromBps,
   rollCapsule,
   stackBoost,
@@ -24,10 +25,18 @@ describe('economy v2 (basis points, 1-currency, 5-dupe auto-pity)', () => {
     expect(formatMultiplierFromBps(142)).toBe('1.42×');
   });
 
-  it('scales CapsuleCost linearly with M_persist (no linear SpinCost collapse)', () => {
+  it('scales CapsuleCost sublinearly: roundTo100(3000 * (1 + 0.45 * (M - 1)))', () => {
     expect(computeCapsuleCost(100)).toBe(3000);
-    expect(computeCapsuleCost(300)).toBe(9000);
-    expect(computeCapsuleCost(1100)).toBe(33000);
+    expect(computeCapsuleCost(200)).toBe(4400);
+    expect(computeCapsuleCost(300)).toBe(5700);
+    expect(computeCapsuleCost(1100)).toBe(16500);
+  });
+
+  it('formats HUD Sparks compactly only at >= 100,000 using floor', () => {
+    expect(formatCompactSparks(3458)).toBe('3,458');
+    expect(formatCompactSparks(99999)).toBe('99,999');
+    expect(formatCompactSparks(100000)).toBe('100.0K');
+    expect(formatCompactSparks(999999)).toBe('999.9K');
   });
 
   it('auto-stacks question-count boosts capped at +2.0x and 30 Qs', () => {

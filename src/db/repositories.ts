@@ -1,9 +1,3 @@
-import type {
-  CloudPreferences,
-  CloudSaveSnapshot,
-  CloudSaveSummary,
-  FactMatrixSnapshotRow,
-} from '@/cloud/snapshot';
 import {
   computeMedian,
   computeNextRetestAt,
@@ -33,21 +27,6 @@ const SPARKS_KEY = 'econ_sparks';
 const PITY_KEY = 'econ_dupe_pity';
 const BOOST_KEY = 'econ_active_boost';
 const FLOW_KEY = 'flow_persisted_v2';
-const PREFS_KEY = 'biancadonk_v2_prefs';
-const LOCAL_REV_KEY = 'local_progress_rev';
-const CLOUD_SYNCED_REV_KEY = 'cloud_last_synced_rev';
-const CLOUD_SYNCED_AT_KEY = 'cloud_last_synced_at';
-const CLOUD_RESTORED_ATTEMPTS_KEY = 'cloud_restored_attempts';
-const CLOUD_RESTORED_CORRECT_KEY = 'cloud_restored_correct';
-
-function bumpLocalProgressRevSync(db: ReturnType<typeof initDatabase>): void {
-  const row = db.getFirstSync<{ value: string }>('SELECT value FROM app_state WHERE key = ?', [LOCAL_REV_KEY]);
-  const next = (row ? Math.floor(Number(row.value) || 0) : 0) + 1;
-  db.runSync(
-    'INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-    [LOCAL_REV_KEY, String(next)]
-  );
-}
 
 export function getAppState(key: string): string | null {
   const db = initDatabase();
@@ -386,8 +365,6 @@ export function recordEndlessAttemptAtomic(params: {
       'INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
       [FLOW_KEY, JSON.stringify(flow)]
     );
-
-    bumpLocalProgressRevSync(db);
   });
 
   return getEconomyState();
@@ -525,7 +502,6 @@ export function openCapsuleAtomic(
       );
     }
 
-    bumpLocalProgressRevSync(db);
     ok = true;
   });
 
@@ -548,247 +524,11 @@ export function resetAllProgress(): void {
     db.runSync('DELETE FROM fact_matrix');
     db.runSync('DELETE FROM collectibles_owned');
     db.runSync('DELETE FROM txn_ledger');
-    db.runSync('DELETE FROM app_state WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+    db.runSync('DELETE FROM app_state WHERE key IN (?, ?, ?, ?)', [
       SPARKS_KEY,
       PITY_KEY,
       BOOST_KEY,
       FLOW_KEY,
-      LOCAL_REV_KEY,
-      CLOUD_SYNCED_REV_KEY,
-      CLOUD_SYNCED_AT_KEY,
-      CLOUD_RESTORED_ATTEMPTS_KEY,
-      CLOUD_RESTORED_CORRECT_KEY,
     ]);
   });
-}
-
-export function getLocalProgressRev(): number {
-  const raw = Number(getAppState(LOCAL_REV_KEY) ?? '0');
-  return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 0;
-}
-
-export function getCloudSyncMeta(): { lastSyncedRev: number; lastSyncedAt: number | null } {
-  const revRaw = Number(getAppState(CLOUD_SYNCED_REV_KEY) ?? '0');
-  const atRaw = Number(getAppState(CLOUD_SYNCED_AT_KEY) ?? '0');
-  return {
-    lastSyncedRev: Number.isFinite(revRaw) && revRaw >= 0 ? Math.floor(revRaw) : 0,
-    lastSyncedAt: Number.isFinite(atRaw) && atRaw > 0 ? Math.floor(atRaw) : null,
-  };
-}
-
-export function markCloudSynced(rev: number, syncedAt: number): void {
-  const db = initDatabase();
-  db.withTransactionSync(() => {
-    db.runSync(
-      'INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-      [CLOUD_SYNCED_REV_KEY, String(Math.floor(rev))]
-    );
-    db.runSync(
-      'INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-      [CLOUD_SYNCED_AT_KEY, String(Math.floor(syncedAt))]
-    );
-  });
-}
-
-export function getLocalSaveSummary(): CloudSaveSummary {
-  const db = initDatabase();
-  const econ = getEconomyState();
-  const colRow = db.getFirstSync<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM collectibles_owned');
-  const attRow = db.getFirstSync<{ total: number; ok: number | null }>(
-    'SELECT COUNT(*) AS total, SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS ok FROM attempts'
-  );
-  const restoredAtt = Math.floor(Number(getAppState(CLOUD_RESTORED_ATTEMPTS_KEY) ?? '0') || 0);
-  const restoredOk = Math.floor(Number(getAppState(CLOUD_RESTORED_CORRECT_KEY) ?? '0') || 0);
-
-  return {
-    sparks: econ.sparks,
-    collectiblesOwned: colRow?.cnt ?? 0,
-    mPersistBps: econ.mPersistBps,
-    totalAttempts: restoredAtt + (attRow?.total ?? 0),
-    totalCorrect: restoredOk + (attRow?.ok ?? 0),
-  };
-}
-
-export function exportCloudSnapshot(appVersion: string): CloudSaveSnapshot {
-  const db = initDatabase();
-  const econ = getEconomyState();
-  const flowRaw = getPersistedFlow();
-  const flow: PersistedFlowFields = {
-    surgePct: flowRaw.surgePct ?? 0,
-    goldenPrdN: flowRaw.goldenPrdN ?? 0,
-    mRunIdx: flowRaw.mRunIdx ?? 0,
-  };
-
-  let preferences: CloudPreferences = {
-    theme: 'obsidian',
-    soundEnabled: true,
-    hapticsEnabled: true,
-  };
-  try {
-    const raw = getAppState(PREFS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<CloudPreferences>;
-      preferences = {
-        theme:
-          parsed.theme === 'obsidian' || parsed.theme === 'light' || parsed.theme === 'monochrome'
-            ? parsed.theme
-            : 'obsidian',
-        soundEnabled: parsed.soundEnabled ?? true,
-        hapticsEnabled: parsed.hapticsEnabled ?? true,
-      };
-    }
-  } catch {
-    // keep defaults
-  }
-
-  const collectibles = getOwnedCollectibles();
-  const skillStats = Array.from(getSkillStatsMap().values());
-
-  const factRows = db.getAllSync<{
-    a: number;
-    b: number;
-    attempts_count: number;
-    recent_ms: string;
-    recent_ok: string;
-    median_ms: number;
-    accuracy: number;
-    last_practiced_at: number;
-  }>('SELECT * FROM fact_matrix');
-  const factMatrix: FactMatrixSnapshotRow[] = factRows.map((r) => {
-    let recentMs: number[] = [];
-    let recentOk: number[] = [];
-    try { recentMs = JSON.parse(r.recent_ms) as number[]; } catch { recentMs = []; }
-    try { recentOk = JSON.parse(r.recent_ok) as number[]; } catch { recentOk = []; }
-    return {
-      a: r.a,
-      b: r.b,
-      attemptsCount: r.attempts_count,
-      recentMs,
-      recentOk,
-      medianMs: r.median_ms,
-      accuracy: r.accuracy,
-      lastPracticedAt: r.last_practiced_at,
-    };
-  });
-
-  const summary = getLocalSaveSummary();
-
-  return {
-    schemaVersion: 1,
-    appVersion,
-    savedAt: Date.now(),
-    summary,
-    economy: {
-      sparks: econ.sparks,
-      dupePityCount: econ.dupePityCount,
-      activeBoost: econ.activeBoost,
-    },
-    flow,
-    preferences,
-    collectibles,
-    skillStats,
-    factMatrix,
-  };
-}
-
-/**
- * Atomically replaces local progress with a validated CloudSaveSnapshot.
- * Aligns local_progress_rev == cloud_last_synced_rev so restore doesn't trigger an immediate re-upload.
- */
-export function restoreCloudSnapshotAtomic(snapshot: CloudSaveSnapshot): void {
-  const db = initDatabase();
-  db.withTransactionSync(() => {
-    db.runSync('DELETE FROM attempts');
-    db.runSync('DELETE FROM txn_ledger');
-    db.runSync('DELETE FROM skill_stats');
-    db.runSync('DELETE FROM fact_matrix');
-    db.runSync('DELETE FROM collectibles_owned');
-
-    for (const c of snapshot.collectibles) {
-      db.runSync(
-        `INSERT INTO collectibles_owned (
-          card_id, highest_tier, count_plain, count_silver, count_gold,
-          first_acquired_at, last_acquired_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [
-          c.cardId,
-          c.highestTier,
-          c.countPlain,
-          c.countSilver,
-          c.countGold,
-          c.firstAcquiredAt,
-          c.lastAcquiredAt,
-        ]
-      );
-    }
-
-    for (const s of snapshot.skillStats) {
-      db.runSync(
-        `INSERT INTO skill_stats (
-          skill_tag, attempts_count, recent_results, recent_clean_ms,
-          rolling_accuracy, rolling_clean_rate, median_ms, median_clean_ms,
-          timed_unlocked, last_practiced_at, next_retest_at, retest_stage
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
-        [
-          s.skillTag,
-          s.attemptsCount,
-          JSON.stringify(s.recentResults),
-          JSON.stringify(s.recentCleanMs),
-          s.rollingAccuracy,
-          s.rollingCleanRate,
-          s.medianMs,
-          s.medianCleanMs,
-          s.lastPracticedAt,
-          s.nextRetestAt,
-          s.retestStage,
-        ]
-      );
-    }
-
-    for (const f of snapshot.factMatrix) {
-      db.runSync(
-        `INSERT INTO fact_matrix (
-          a, b, attempts_count, recent_ms, recent_ok, median_ms, accuracy, last_practiced_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          f.a,
-          f.b,
-          f.attemptsCount,
-          JSON.stringify(f.recentMs),
-          JSON.stringify(f.recentOk),
-          f.medianMs,
-          f.accuracy,
-          f.lastPracticedAt,
-        ]
-      );
-    }
-
-    const upsert = (k: string, v: string) =>
-      db.runSync(
-        'INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-        [k, v]
-      );
-
-    upsert(SPARKS_KEY, String(snapshot.economy.sparks));
-    upsert(PITY_KEY, String(snapshot.economy.dupePityCount));
-    if (snapshot.economy.activeBoost && snapshot.economy.activeBoost.remainingQuestions > 0) {
-      upsert(BOOST_KEY, JSON.stringify(snapshot.economy.activeBoost));
-    } else {
-      db.runSync('DELETE FROM app_state WHERE key = ?', [BOOST_KEY]);
-    }
-    upsert(FLOW_KEY, JSON.stringify(snapshot.flow));
-    upsert(PREFS_KEY, JSON.stringify(snapshot.preferences));
-    upsert(CLOUD_RESTORED_ATTEMPTS_KEY, String(snapshot.summary.totalAttempts));
-    upsert(CLOUD_RESTORED_CORRECT_KEY, String(snapshot.summary.totalCorrect));
-
-    const syncedRev = Math.max(1, getLocalProgressRevSync(db));
-    upsert(LOCAL_REV_KEY, String(syncedRev));
-    upsert(CLOUD_SYNCED_REV_KEY, String(syncedRev));
-    upsert(CLOUD_SYNCED_AT_KEY, String(snapshot.savedAt));
-  });
-}
-
-function getLocalProgressRevSync(db: ReturnType<typeof initDatabase>): number {
-  const row = db.getFirstSync<{ value: string }>('SELECT value FROM app_state WHERE key = ?', [LOCAL_REV_KEY]);
-  return row ? Math.floor(Number(row.value) || 0) : 0;
 }

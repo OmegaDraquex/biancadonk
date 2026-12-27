@@ -5,27 +5,29 @@ import { Check, Delete } from 'lucide-react-native';
 import type { KeyEvent } from '@/engine/keypadLogic';
 import type { InputMode } from '@/engine/types';
 import { useSettingsStore } from '@/store/settingsStore';
-import { MONO_FONT } from '@/theme/tokens';
+import { NUM_FONT } from '@/theme/tokens';
 import { useTheme } from '@/theme/useTheme';
 
 interface NumericKeypadProps {
   inputMode: InputMode;
   allowDecimal: boolean;
   allowNegative: boolean;
+  leftHanded?: boolean;
   onKeyPress: (event: KeyEvent) => void;
   disabled?: boolean;
 }
 
 /**
- * Audit-patched zero-shift fixed 4×4 Calculator Keypad:
- *   Col 1-3: 7-8-9 / 4-5-6 / 1-2-3 / C-0-⌫
- *   Col 4 utility rail: . / +/− / 2-row Submit (muted at 25% opacity on auto-advance integers)
- * Eliminates layout shift across consecutive questions (32.5–45.5% -> 0.0%).
+ * Fixed 4-column Calculator Keypad:
+ *   Col 0-2: 7-8-9 / 4-5-6 / 1-2-3 / [wide 0]-[⌫ (long-press 350ms = Clear All)]
+ *   Col 3 utility rail: . / +/− / 2-row ✓ Submit (mirrors left when leftHanded=true)
+ * Disabled rail keys use solid high-contrast slate tokens (CR 4.01:1) instead of opacity 0.25.
  */
 export function NumericKeypad({
   inputMode,
   allowDecimal,
   allowNegative,
+  leftHanded = false,
   onKeyPress,
   disabled = false,
 }: NumericKeypadProps) {
@@ -36,7 +38,7 @@ export function NumericKeypad({
     if (disabled) return;
     if (hapticsEnabled) {
       Haptics.impactAsync(
-        event.type === 'submit'
+        event.type === 'submit' || event.type === 'clear'
           ? Haptics.ImpactFeedbackStyle.Medium
           : Haptics.ImpactFeedbackStyle.Light
       ).catch(() => {});
@@ -46,32 +48,36 @@ export function NumericKeypad({
 
   const isSubmitMode = inputMode === 'submit';
 
-  const digitKey = (label: string, onPress: () => void, isUtil = false) => (
+  const digitKey = (label: string, onPress: () => void, flex = 1) => (
     <Pressable
       key={label}
       onPressIn={onPress}
       style={({ pressed }) => [
         styles.digitKey,
         {
+          flex,
           backgroundColor: pressed ? theme.bg.elevated : theme.bg.surface,
           borderColor: theme.border.subtle,
         },
       ]}
     >
-      <Text
-        style={[
-          isUtil ? styles.utilText : styles.digitText,
-          { color: isUtil ? theme.text.secondary : theme.text.primary },
-        ]}
-      >
+      <Text style={[styles.digitText, { color: theme.text.primary }]}>
         {label}
       </Text>
     </Pressable>
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.bg.canvas }]}>
-      {/* Main 3×4 Calculator Digits */}
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: theme.bg.canvas,
+          flexDirection: leftHanded ? 'row-reverse' : 'row',
+        },
+      ]}
+    >
+      {/* Main 3×4 Calculator Digits (X-coordinates locked across int/decimal drills) */}
       <View style={styles.digitGrid}>
         <View style={styles.row}>
           {digitKey('7', () => fire({ type: 'digit', value: '7' }))}
@@ -89,71 +95,97 @@ export function NumericKeypad({
           {digitKey('3', () => fire({ type: 'digit', value: '3' }))}
         </View>
         <View style={styles.row}>
-          {digitKey('C', () => fire({ type: 'clear' }), true)}
-          {digitKey('0', () => fire({ type: 'digit', value: '0' }))}
+          {/* Double-wide 0 eliminates accidental C wipes */}
+          {digitKey('0', () => fire({ type: 'digit', value: '0' }), 2)}
           <Pressable
             onPressIn={() => fire({ type: 'backspace' })}
             onLongPress={() => fire({ type: 'clear' })}
+            delayLongPress={350}
+            accessibilityLabel="Backspace. Hold to clear all."
             style={({ pressed }) => [
               styles.digitKey,
               {
+                flex: 1,
                 backgroundColor: pressed ? theme.bg.elevated : theme.bg.surface,
                 borderColor: theme.border.subtle,
               },
             ]}
           >
-            <Delete size={21} color={theme.text.secondary} />
+            <Delete size={22} color={theme.text.secondary} />
           </Pressable>
         </View>
       </View>
 
-      {/* Fixed Col 4 Utility Rail (always present -> zero layout shift!) */}
+      {/* Fixed Utility Rail (always present -> zero layout shift across int/decimal) */}
       <View style={styles.rail}>
         <Pressable
           disabled={!allowDecimal}
           onPressIn={() => fire({ type: 'dot' })}
+          accessibilityLabel="Decimal point"
           style={({ pressed }) => [
             styles.railKey,
             {
-              backgroundColor: pressed ? theme.bg.elevated : theme.bg.surface,
-              borderColor: theme.border.subtle,
-              opacity: allowDecimal ? 1 : 0.25,
+              backgroundColor: allowDecimal
+                ? (pressed ? theme.bg.elevated : theme.bg.surface)
+                : theme.disabled.keyBg,
+              borderColor: allowDecimal ? theme.border.strong : theme.disabled.keyBorder,
             },
           ]}
         >
-          <Text style={[styles.railText, { color: theme.text.primary }]}>.</Text>
+          <Text
+            style={[
+              styles.railText,
+              { color: allowDecimal ? theme.text.primary : theme.disabled.keyText },
+            ]}
+          >
+            .
+          </Text>
         </Pressable>
 
         <Pressable
           disabled={!allowNegative}
           onPressIn={() => fire({ type: 'negate' })}
+          accessibilityLabel="Toggle negative sign"
           style={({ pressed }) => [
             styles.railKey,
             {
-              backgroundColor: pressed ? theme.bg.elevated : theme.bg.surface,
-              borderColor: theme.border.subtle,
-              opacity: allowNegative ? 1 : 0.25,
+              backgroundColor: allowNegative
+                ? (pressed ? theme.bg.elevated : theme.bg.surface)
+                : theme.disabled.keyBg,
+              borderColor: allowNegative ? theme.border.strong : theme.disabled.keyBorder,
             },
           ]}
         >
-          <Text style={[styles.railText, { color: theme.text.primary, fontSize: 16 }]}>+/−</Text>
+          <Text
+            style={[
+              styles.railText,
+              {
+                color: allowNegative ? theme.text.primary : theme.disabled.keyText,
+                fontSize: 16,
+              },
+            ]}
+          >
+            +/−
+          </Text>
         </Pressable>
 
         <Pressable
           disabled={!isSubmitMode}
           onPressIn={() => fire({ type: 'submit' })}
+          accessibilityLabel="Submit answer"
           style={({ pressed }) => [
             styles.submitRailKey,
             {
-              backgroundColor: isSubmitMode ? theme.accent.primary : theme.bg.surface,
-              borderColor: isSubmitMode ? theme.accent.primary : theme.border.subtle,
-              opacity: isSubmitMode ? (pressed ? 0.85 : 1) : 0.25,
+              backgroundColor: isSubmitMode
+                ? (pressed ? '#2CC28B' : theme.accent.primary)
+                : theme.disabled.keyBg,
+              borderColor: isSubmitMode ? theme.accent.primary : theme.disabled.keyBorder,
             },
           ]}
         >
           <Check
-            size={24}
-            color={isSubmitMode ? theme.text.inverse : theme.text.muted}
+            size={26}
+            color={isSubmitMode ? theme.text.inverse : theme.disabled.keyText}
             strokeWidth={2.8}
           />
         </Pressable>
@@ -162,20 +194,19 @@ export function NumericKeypad({
   );
 }
 
-const KEY_H = 60;
+const KEY_H = 56;
 const GAP = 8;
 
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    flexDirection: 'row',
     paddingHorizontal: 10,
     paddingTop: 6,
-    paddingBottom: 8,
+    paddingBottom: 6,
     gap: GAP,
   },
   digitGrid: {
-    flex: 4,
+    flex: 3.1,
     gap: GAP,
   },
   row: {
@@ -183,7 +214,6 @@ const styles = StyleSheet.create({
     gap: GAP,
   },
   digitKey: {
-    flex: 1,
     height: KEY_H,
     borderRadius: 12,
     borderWidth: 1,
@@ -191,15 +221,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   digitText: {
-    fontFamily: MONO_FONT,
-    fontSize: 25,
+    fontFamily: NUM_FONT,
+    fontSize: 24,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
-  },
-  utilText: {
-    fontFamily: MONO_FONT,
-    fontSize: 18,
-    fontWeight: '700',
   },
   rail: {
     flex: 1,
@@ -213,7 +238,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   railText: {
-    fontFamily: MONO_FONT,
+    fontFamily: NUM_FONT,
     fontSize: 22,
     fontWeight: '700',
   },

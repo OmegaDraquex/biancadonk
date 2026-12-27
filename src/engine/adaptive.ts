@@ -1,7 +1,7 @@
-import type { DifficultyTier, FactBand, FactCell, Problem, SkillStat, SkillTag } from './types';
+import type { DifficultyTier, FactBand, FactCell, Problem, SkillFamily, SkillStat, SkillTag } from './types';
 
 export const SKILL_TIERS: Record<SkillTag, DifficultyTier> = {
-  // Tier 1: Core facts, 2-digit basics & integer change
+  // Tier 1: Core facts, 2-digit basics & integer change (8 tags)
   add_2d_nocarr: 1,
   add_2d_carry: 1,
   sub_2d_noborr: 1,
@@ -10,18 +10,16 @@ export const SKILL_TIERS: Record<SkillTag, DifficultyTier> = {
   mul_fact_hard: 1,
   div_fact_inv: 1,
   daily_change_int: 1,
-  // Tier 2: L2R multi-digit, shortcuts, anchor %, daily life, comp anchors
+  // Tier 2: L2R 3-digit add/sub, shortcuts, anchor %, daily life, signed, Rule of 72 (20 tags)
   add_3d_l2r: 2,
   add_round_comp: 2,
   sub_3d_l2r: 2,
   sub_complement: 2,
   mul_2x1_l2r: 2,
-  mul_3x1_l2r: 2,
   mul_halve_double: 2,
   mul_round_adjust: 2,
   mul_friendly_5_25: 2,
   mul_near_10_11: 2,
-  div_3x1_chunk: 2,
   sq_ending_5: 2,
   sq_11_30: 2,
   pct_anchor: 2,
@@ -31,27 +29,94 @@ export const SKILL_TIERS: Record<SkillTag, DifficultyTier> = {
   daily_scale_zeroes: 2,
   comp_missing_operand: 2,
   comp_frac_pct_anchor: 2,
-  // Tier 3: 2x2, decimals, negatives, business, competitive shortcuts
+  neg_signed: 2,
+  biz_rule_72: 2,
+  // Tier 3: 3x1/3÷1, 2x2, 4÷2, decimals, terminating fractions, business, comp shortcuts (15 tags)
+  mul_3x1_l2r: 3,
+  div_3x1_chunk: 3,
   mul_dist_2x2: 3,
   div_4x2_chunk: 3,
   sq_near_anchor: 3,
   dec_add_sub: 3,
   dec_mul_div: 3,
-  neg_signed: 3,
   frac_dec_terminating: 3,
   biz_tip_discount: 3,
   biz_margin_markup: 3,
-  biz_rule_72: 3,
   daily_pct_change: 3,
   comp_powers_cubes: 3,
   comp_sqrt_perfect: 3,
   comp_chain_ops: 3,
   comp_diff_squares: 3,
-  // Tier 4: Quant / Competition ceiling
+  // Tier 4: Quant / Competition ceiling (3 tags)
   mul_l2r_3x2: 4,
   div_6x2_chunk: 4,
   pct_messy: 4,
 };
+
+export const SKILL_FAMILY: Record<SkillTag, SkillFamily> = {
+  // add
+  add_2d_nocarr: 'add',
+  add_2d_carry: 'add',
+  add_3d_l2r: 'add',
+  add_round_comp: 'add',
+  // sub
+  sub_2d_noborr: 'sub',
+  sub_2d_borrow: 'sub',
+  sub_3d_l2r: 'sub',
+  sub_complement: 'sub',
+  neg_signed: 'sub',
+  // mul
+  mul_fact_easy: 'mul',
+  mul_fact_hard: 'mul',
+  mul_2x1_l2r: 'mul',
+  mul_3x1_l2r: 'mul',
+  mul_halve_double: 'mul',
+  mul_round_adjust: 'mul',
+  mul_friendly_5_25: 'mul',
+  mul_near_10_11: 'mul',
+  mul_dist_2x2: 'mul',
+  mul_l2r_3x2: 'mul',
+  // div
+  div_fact_inv: 'div',
+  div_3x1_chunk: 'div',
+  div_4x2_chunk: 'div',
+  div_6x2_chunk: 'div',
+  // sq_pow
+  sq_ending_5: 'sq_pow',
+  sq_11_30: 'sq_pow',
+  sq_near_anchor: 'sq_pow',
+  comp_powers_cubes: 'sq_pow',
+  comp_sqrt_perfect: 'sq_pow',
+  comp_diff_squares: 'sq_pow',
+  // pct_biz
+  pct_anchor: 'pct_biz',
+  pct_messy: 'pct_biz',
+  biz_tip_discount: 'pct_biz',
+  biz_margin_markup: 'pct_biz',
+  biz_rule_72: 'pct_biz',
+  daily_pct_change: 'pct_biz',
+  // daily
+  daily_change_int: 'daily',
+  daily_change_dec: 'daily',
+  daily_unit_split: 'daily',
+  daily_time_math: 'daily',
+  daily_scale_zeroes: 'daily',
+  // comp
+  comp_missing_operand: 'comp',
+  comp_frac_pct_anchor: 'comp',
+  comp_chain_ops: 'comp',
+  dec_add_sub: 'comp',
+  dec_mul_div: 'comp',
+  frac_dec_terminating: 'comp',
+};
+
+export const SMALL_POOL_ANCHOR_TAGS = new Set<SkillTag>([
+  'sq_ending_5',
+  'biz_rule_72',
+  'comp_powers_cubes',
+  'comp_frac_pct_anchor',
+  'comp_sqrt_perfect',
+]);
 
 export const ALL_SKILL_TAGS = Object.keys(SKILL_TIERS) as SkillTag[];
 export const ENDLESS_SKILL_TAGS: SkillTag[] = [...ALL_SKILL_TAGS];
@@ -138,11 +203,11 @@ const OP_BASE_MS: Partial<Record<SkillTag, number>> = {
   div_4x2_chunk: 6400,
   sq_near_anchor: 4800,
   dec_add_sub: 4200,
-  dec_mul_div: 5200,
+  dec_mul_div: 5400,
   neg_signed: 2800,
   frac_dec_terminating: 4400,
   biz_tip_discount: 4500,
-  biz_margin_markup: 5200,
+  biz_margin_markup: 4600,
   biz_rule_72: 2600,
   daily_pct_change: 4000,
   comp_powers_cubes: 3000,
@@ -150,7 +215,7 @@ const OP_BASE_MS: Partial<Record<SkillTag, number>> = {
   comp_chain_ops: 4200,
   comp_diff_squares: 4000,
   mul_l2r_3x2: 9800,
-  div_6x2_chunk: 10500,
+  div_6x2_chunk: 12000,
   pct_messy: 8500,
 };
 
@@ -172,11 +237,14 @@ export function skillTargetLatencyMs(tag: SkillTag): number {
 /**
  * Complexity-aware prior for a specific generated problem.
  */
-export function computeProblemPriorMs(problem: Pick<Problem, 'skillTags' | 'expectedText' | 'decimalPlaces' | 'allowNegative'>): number {
+export function computeProblemPriorMs(
+  problem: Pick<Problem, 'skillTags' | 'expectedText' | 'decimalPlaces' | 'allowNegative'>,
+  forceSubmit: boolean = false
+): number {
   const tag = problem.skillTags[0] ?? 'add_2d_carry';
   const base = skillBasePriorMs(tag);
   const digits = problem.expectedText.replace(/−/g, '-').trim().length;
-  const needsSubmit = problem.decimalPlaces > 0 || problem.allowNegative;
+  const needsSubmit = forceSubmit || problem.decimalPlaces > 0 || problem.allowNegative;
   return base + 220 * digits + (needsSubmit ? 450 : 0);
 }
 
@@ -212,8 +280,9 @@ export function classifyPaceBand(responseMs: number, targetMs: number, firstTryC
   return 'normal';
 }
 
-// Audit patch: relaxed tier unlock gate so Slow Cautious Beginners can progress (0% -> 54.4%+)
+// Audit patch: relaxed tier unlock gate (80% of tags in Tier T)
 export const TIER_UNLOCK_MIN_ATTEMPTS = 5;
+export const TIER_UNLOCK_PASS_RATIO = 0.80;
 
 export function isTagMasteredForTier(tag: SkillTag, stat: SkillStat | undefined): boolean {
   if (!stat || stat.attemptsCount < TIER_UNLOCK_MIN_ATTEMPTS) return false;
@@ -232,7 +301,8 @@ export function isTierMastered(
 ): boolean {
   const tags = allowedTags.filter((t) => SKILL_TIERS[t] === tier);
   if (tags.length === 0) return true;
-  return tags.every((t) => isTagMasteredForTier(t, statsMap.get(t)));
+  const masteredCount = tags.filter((t) => isTagMasteredForTier(t, statsMap.get(t))).length;
+  return masteredCount >= Math.ceil(tags.length * TIER_UNLOCK_PASS_RATIO);
 }
 
 export function getUnlockedMaxTier(
@@ -291,20 +361,29 @@ function pickWeighted<T>(items: Array<{ item: T; weight: number }>, rng: () => n
 }
 
 function isPrerequisiteMet(tag: SkillTag, statsMap: Map<SkillTag, SkillStat>): boolean {
-  // Audit patch: gate comp_sqrt_perfect behind sq_11_30 or sq_ending_5
+  // Require real familiarity on sq_11_30 or sq_ending_5 before serving comp_sqrt_perfect
   if (tag === 'comp_sqrt_perfect') {
-    const s1 = (statsMap.get('sq_11_30')?.attemptsCount ?? 0) > 0;
-    const s2 = (statsMap.get('sq_ending_5')?.attemptsCount ?? 0) > 0;
-    return s1 || s2;
+    const s1 = statsMap.get('sq_11_30');
+    const s2 = statsMap.get('sq_ending_5');
+    const ok1 = !!s1 && s1.attemptsCount >= 5 && s1.rollingAccuracy >= 0.85;
+    const ok2 = !!s2 && s2.attemptsCount >= 5 && s2.rollingAccuracy >= 0.85;
+    return ok1 || ok2;
   }
   return true;
 }
 
+function isThrottledSmallPool(stat: SkillStat, nowMs: number): boolean {
+  if (!SMALL_POOL_ANCHOR_TAGS.has(stat.skillTag)) return false;
+  if (stat.attemptsCount < 5 || stat.rollingAccuracy < 0.90) return false;
+  if (stat.nextRetestAt > 0 && stat.nextRetestAt <= nowMs) return false;
+  return nowMs - stat.lastPracticedAt < 86_400_000;
+}
+
 /**
  * Mastery-gated adaptive tag selection:
- *  - 65% weak/stale seen tags
- *  - 25% unseen frontier tags STRICTLY within <= unlockedMaxTier (respecting prerequisites)
- *  - 10% mastered confidence tags
+ *  - When unseen unlocked tags exist: 50% weak/stale seen, 40% unseen frontier, 10% mastered
+ *  - Otherwise: 85% weak/stale seen, 15% mastered maintenance
+ *  - Small-pool anchor tags mastered & practiced within 24h get 0.25x weight
  */
 export function selectAdaptiveTag(
   statsMap: Map<SkillTag, SkillStat>,
@@ -345,21 +424,33 @@ export function selectAdaptiveTag(
 
   const roll = rng();
 
-  if (roll >= 0.90 && mastered.length > 0) {
-    const chosen = mastered[Math.floor(rng() * mastered.length)].skillTag;
-    return { tag: chosen, bucket: 'confidence_mastered', tier: SKILL_TIERS[chosen] };
-  }
-
-  if (roll >= 0.65 && unseenEligible.length > 0) {
-    const frontier = pickFrontierTag();
-    if (frontier) {
-      return { tag: frontier, bucket: 'frontier_unseen', tier: SKILL_TIERS[frontier] };
+  if (unseenEligible.length > 0) {
+    if (roll >= 0.90 && mastered.length > 0) {
+      const weightedMastered = mastered.map((s) => ({
+        item: s.skillTag,
+        weight: isThrottledSmallPool(s, nowMs) ? 0.25 : 1.0,
+      }));
+      const chosen = pickWeighted(weightedMastered, rng);
+      return { tag: chosen, bucket: 'confidence_mastered', tier: SKILL_TIERS[chosen] };
     }
+    if (roll >= 0.50 && roll < 0.90) {
+      const frontier = pickFrontierTag();
+      if (frontier) {
+        return { tag: frontier, bucket: 'frontier_unseen', tier: SKILL_TIERS[frontier] };
+      }
+    }
+  } else if (roll >= 0.85 && mastered.length > 0) {
+    const weightedMastered = mastered.map((s) => ({
+      item: s.skillTag,
+      weight: isThrottledSmallPool(s, nowMs) ? 0.25 : 1.0,
+    }));
+    const chosen = pickWeighted(weightedMastered, rng);
+    return { tag: chosen, bucket: 'confidence_mastered', tier: SKILL_TIERS[chosen] };
   }
 
   const weighted = seen.map((s) => ({
     item: s.skillTag,
-    weight: computeTagPriority(s, nowMs),
+    weight: computeTagPriority(s, nowMs) * (isThrottledSmallPool(s, nowMs) ? 0.25 : 1.0),
   }));
   const tag = pickWeighted(weighted, rng);
   return { tag, bucket: 'weak_seen', tier: SKILL_TIERS[tag] };
