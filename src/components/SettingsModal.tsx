@@ -24,6 +24,7 @@ import { COLLECTIBLES } from '@/data/collectibles';
 import { useSettingsStore } from '@/store/settingsStore';
 import { NUM_FONT, type ThemeName } from '@/theme/tokens';
 import { useTheme } from '@/theme/useTheme';
+import { pressAction } from '@/utils/press';
 
 interface SettingsModalProps {
   visible: boolean;
@@ -105,7 +106,7 @@ export function SettingsModal({ visible, onResetAll, onClose }: SettingsModalPro
         <View style={styles.header}>
           <Text style={[styles.title, { color: theme.text.primary }]}>Settings</Text>
           <Pressable
-            onPressIn={onClose}
+            {...pressAction(onClose)}
             accessibilityRole="button"
             accessibilityLabel="Close Settings"
             style={[
@@ -127,7 +128,7 @@ export function SettingsModal({ visible, onResetAll, onClose }: SettingsModalPro
                 return (
                   <Pressable
                     key={opt.id}
-                    onPressIn={() => setTheme(opt.id)}
+                    {...pressAction(() => setTheme(opt.id))}
                     style={[
                       styles.chip,
                       {
@@ -223,11 +224,11 @@ export function SettingsModal({ visible, onResetAll, onClose }: SettingsModalPro
             </View>
 
             <Pressable
-              onPressIn={() => {
+              {...pressAction(() => {
                 const streamId = soundEngine.playTest();
                 setTestLabel(streamId > 0 ? 'Played!' : 'Loading…');
                 setTimeout(() => setTestLabel(null), 900);
-              }}
+              })}
               style={({ pressed }) => [
                 styles.testSoundBtn,
                 {
@@ -272,7 +273,7 @@ export function SettingsModal({ visible, onResetAll, onClose }: SettingsModalPro
 
           {/* Reset */}
           <Pressable
-            onPressIn={handleReset}
+            {...pressAction(handleReset)}
             style={[styles.resetBtn, { borderColor: theme.state.miss, backgroundColor: theme.bg.surface }]}
           >
             <Trash2 size={16} color={theme.state.miss} />
@@ -282,7 +283,7 @@ export function SettingsModal({ visible, onResetAll, onClose }: SettingsModalPro
           {/* Terms of Use & Image Attributions */}
           <View style={[styles.panel, { backgroundColor: theme.bg.surface, borderColor: theme.border.subtle }]}>
             <Pressable
-              onPressIn={() => setShowAttributions((v) => !v)}
+              {...pressAction(() => setShowAttributions((v) => !v))}
               style={styles.attrHeader}
             >
               <View style={{ flex: 1 }}>

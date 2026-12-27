@@ -7,6 +7,7 @@ import type { InputMode } from '@/engine/types';
 import { useSettingsStore } from '@/store/settingsStore';
 import { NUM_FONT } from '@/theme/tokens';
 import { useTheme } from '@/theme/useTheme';
+import { pressAction } from '@/utils/press';
 
 interface NumericKeypadProps {
   inputMode: InputMode;
@@ -51,7 +52,7 @@ export function NumericKeypad({
   const digitKey = (label: string, onPress: () => void, flex = 1) => (
     <Pressable
       key={label}
-      onPressIn={onPress}
+      {...pressAction(onPress)}
       style={({ pressed }) => [
         styles.digitKey,
         {
@@ -98,7 +99,7 @@ export function NumericKeypad({
           {/* Double-wide 0 eliminates accidental C wipes */}
           {digitKey('0', () => fire({ type: 'digit', value: '0' }), 2)}
           <Pressable
-            onPressIn={() => fire({ type: 'backspace' })}
+            {...pressAction(() => fire({ type: 'backspace' }))}
             onLongPress={() => fire({ type: 'clear' })}
             delayLongPress={350}
             accessibilityLabel="Backspace. Hold to clear all."
@@ -120,7 +121,7 @@ export function NumericKeypad({
       <View style={styles.rail}>
         <Pressable
           disabled={!allowDecimal}
-          onPressIn={() => fire({ type: 'dot' })}
+          {...pressAction(() => fire({ type: 'dot' }))}
           accessibilityLabel="Decimal point"
           style={({ pressed }) => [
             styles.railKey,
@@ -144,7 +145,7 @@ export function NumericKeypad({
 
         <Pressable
           disabled={!allowNegative}
-          onPressIn={() => fire({ type: 'negate' })}
+          {...pressAction(() => fire({ type: 'negate' }))}
           accessibilityLabel="Toggle negative sign"
           style={({ pressed }) => [
             styles.railKey,
@@ -171,7 +172,7 @@ export function NumericKeypad({
 
         <Pressable
           disabled={!isSubmitMode}
-          onPressIn={() => fire({ type: 'submit' })}
+          {...pressAction(() => fire({ type: 'submit' }))}
           accessibilityLabel="Submit answer"
           style={({ pressed }) => [
             styles.submitRailKey,

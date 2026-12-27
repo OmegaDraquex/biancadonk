@@ -24,6 +24,7 @@ import type { EconomyState, OwnedCollectible } from '@/engine/types';
 import { useSettingsStore } from '@/store/settingsStore';
 import { NUM_FONT } from '@/theme/tokens';
 import { useTheme } from '@/theme/useTheme';
+import { pressAction } from '@/utils/press';
 
 interface VaultModalProps {
   visible: boolean;
@@ -149,7 +150,7 @@ export function VaultModal({
 
         <Pressable
           disabled={!canAfford}
-          onPressIn={handleOpenCapsule}
+          {...pressAction(handleOpenCapsule)}
           accessibilityRole="button"
           style={({ pressed }) => [
             styles.openBtn,
@@ -181,7 +182,7 @@ export function VaultModal({
             {'5\u00A0dupes auto-upgrade: Plain\u00A0→\u00A0Silver\u00A0→\u00A0Gold'}
           </Text>
           <Pressable
-            onPressIn={() => setShowOdds((v) => !v)}
+            {...pressAction(() => setShowOdds((v) => !v))}
             style={styles.oddsBtn}
             accessibilityRole="button"
             accessibilityLabel="Capsule odds"
@@ -279,10 +280,10 @@ export function VaultModal({
             </Text>
           </View>
           <Pressable
-            onPressIn={() => {
+            {...pressAction(() => {
               setReveal(null);
               onClose();
-            }}
+            })}
             accessibilityRole="button"
             accessibilityLabel="Close Vault"
             style={[
@@ -378,7 +379,7 @@ export function VaultModal({
               )}
 
               <Pressable
-                onPressIn={() => setReveal(null)}
+                {...pressAction(() => setReveal(null))}
                 style={({ pressed }) => [
                   styles.collectBtn,
                   {

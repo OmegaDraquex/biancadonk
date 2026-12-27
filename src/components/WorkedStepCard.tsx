@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import type { WorkedSolution } from '@/engine/types';
 import { NUM_FONT } from '@/theme/tokens';
 import { useTheme } from '@/theme/useTheme';
+import { pressAction } from '@/utils/press';
 
 interface WorkedStepCardProps {
   prompt?: string;
@@ -82,7 +83,7 @@ export function WorkedStepCard({
         {hasBreakdown && (
           <View style={[styles.breakdownWrap, { borderTopColor: theme.border.subtle }]}>
             <Pressable
-              onPressIn={() => setExpanded((v) => !v)}
+              {...pressAction(() => setExpanded((v) => !v))}
               style={styles.breakdownToggle}
               accessibilityRole="button"
             >
@@ -127,7 +128,7 @@ export function WorkedStepCard({
 
       {onPracticeSimilar && (
         <Pressable
-          onPressIn={onPracticeSimilar}
+          {...pressAction(onPracticeSimilar)}
           style={({ pressed }) => [styles.similarBtn, { opacity: pressed ? 0.65 : 1 }]}
           accessibilityRole="button"
         >

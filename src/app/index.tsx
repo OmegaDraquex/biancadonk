@@ -72,6 +72,7 @@ import type {
 import { useSettingsStore } from '@/store/settingsStore';
 import { NUM_FONT } from '@/theme/tokens';
 import { useTheme } from '@/theme/useTheme';
+import { pressAction } from '@/utils/press';
 
 const PROMPT_DEDUP_CAP = 40;
 
@@ -380,21 +381,27 @@ export default function EndlessTrainerScreen() {
       const k = e.key;
       if (k >= '0' && k <= '9') {
         e.preventDefault();
+        e.stopPropagation();
         handleKeyPress({ type: 'digit', value: k });
       } else if (k === '.' && problem.decimalPlaces > 0) {
         e.preventDefault();
+        e.stopPropagation();
         handleKeyPress({ type: 'dot' });
       } else if (k === '-' && problem.allowNegative) {
         e.preventDefault();
+        e.stopPropagation();
         handleKeyPress({ type: 'negate' });
       } else if (k === 'Backspace') {
         e.preventDefault();
+        e.stopPropagation();
         handleKeyPress({ type: 'backspace' });
       } else if (k === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         handleKeyPress({ type: 'clear' });
       } else if (k === 'Enter') {
         e.preventDefault();
+        e.stopPropagation();
         if (solution !== null) {
           advanceToNext();
         } else if (inputMode === 'submit') {
@@ -402,6 +409,7 @@ export default function EndlessTrainerScreen() {
         }
       } else if (k === '?') {
         e.preventDefault();
+        e.stopPropagation();
         if (solution === null) {
           if (isBlitz) {
             showToast('Hold Show How to reveal (ends 2×)');
@@ -411,8 +419,8 @@ export default function EndlessTrainerScreen() {
         }
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [
     advanceToNext,
     handleKeyPress,
@@ -446,7 +454,7 @@ export default function EndlessTrainerScreen() {
       {/* Ultra-minimal Top Bar (48dp invisible hit boxes, Violet capsule-ready pill, zero pulse) */}
       <View style={styles.topBar}>
         <Pressable
-          onPressIn={() => setVaultOpen(true)}
+          {...pressAction(() => setVaultOpen(true))}
           accessibilityRole="button"
           accessibilityLabel="Open Vault"
           style={styles.pillHitTarget}
@@ -519,7 +527,7 @@ export default function EndlessTrainerScreen() {
             {runMultLabel}
           </Text>
           <Pressable
-            onPressIn={() => setSettingsOpen(true)}
+            {...pressAction(() => setSettingsOpen(true))}
             accessibilityRole="button"
             accessibilityLabel="Open Settings"
             style={styles.gearHitTarget}
@@ -580,13 +588,13 @@ export default function EndlessTrainerScreen() {
               />
 
               <Pressable
-                onPressIn={() => {
+                {...pressAction(() => {
                   if (isBlitz) {
                     showToast('Hold Show How to reveal (ends 2×)');
                   } else {
                     revealShowHow();
                   }
-                }}
+                })}
                 onLongPress={() => {
                   if (isBlitz) revealShowHow();
                 }}
@@ -642,7 +650,7 @@ export default function EndlessTrainerScreen() {
 
           <View style={styles.nextFooter}>
             <Pressable
-              onPressIn={advanceToNext}
+              {...pressAction(advanceToNext)}
               accessibilityRole="button"
               style={({ pressed }) => [
                 styles.nextBtn,

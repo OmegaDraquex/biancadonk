@@ -1,5 +1,5 @@
 /* BDonk Service Worker: Network-First HTML + Cache-First immutable assets/SFX/art */
-const CACHE_NAME = 'bdonk-pwa-v26';
+const CACHE_NAME = 'bdonk-pwa-v27';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
