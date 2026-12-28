@@ -3,7 +3,7 @@
     "name": "BDonk",
     "slug": "biancadonk",
     "scheme": "biancadonk",
-    "version": "2.0.0-alpha.6",
+    "version": "2.0.0-alpha.7",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.personal.biancadonk",
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "backgroundColor": "#1E160E",
         "foregroundImage": "./assets/android-icon-foreground.png",

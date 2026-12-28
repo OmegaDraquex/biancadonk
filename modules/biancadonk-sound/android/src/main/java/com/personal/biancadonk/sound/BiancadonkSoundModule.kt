@@ -27,7 +27,7 @@ class BiancadonkSoundModule : Module() {
         .build()
 
       val pool = SoundPool.Builder()
-        .setMaxStreams(6)
+        .setMaxStreams(8)
         .setAudioAttributes(attrs)
         .build()
 

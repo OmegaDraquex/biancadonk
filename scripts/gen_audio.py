@@ -6,17 +6,38 @@ import wave
 
 SAMPLE_RATE = 48000
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT_DIR = os.path.join(
-    ROOT_DIR,
-    "modules",
-    "biancadonk-sound",
-    "android",
-    "src",
-    "main",
-    "res",
-    "raw",
-)
-os.makedirs(OUT_DIR, exist_ok=True)
+OUT_DIRS = [
+    os.path.join(
+        ROOT_DIR,
+        "modules",
+        "biancadonk-sound",
+        "android",
+        "src",
+        "main",
+        "res",
+        "raw",
+    ),
+    os.path.join(ROOT_DIR, "public", "sfx"),
+]
+for _d in OUT_DIRS:
+    os.makedirs(_d, exist_ok=True)
+
+
+def apply_fade_out(buf: list[float], fade_sec: float) -> list[float]:
+    """Smooth raised-cosine fade-out over the final fade_sec seconds to exact zero."""
+    n = len(buf)
+    fade_n = min(n, max(1, int(SAMPLE_RATE * fade_sec)))
+    if fade_n <= 1:
+        return buf
+    out = list(buf)
+    start = n - fade_n
+    denom = fade_n - 1
+    for i in range(fade_n):
+        frac = i / denom
+        gain = 0.5 * (1.0 + math.cos(math.pi * frac))
+        out[start + i] *= gain
+    out[-1] = 0.0
+    return out
 
 
 def one_pole_lowpass(buf: list[float], cutoff_hz: float) -> list[float]:
@@ -53,39 +74,44 @@ def add_room_reflection(buf: list[float], delay_ms: float = 52.0, gain: float = 
 
 
 def write_wav(filename: str, samples: list[float]) -> tuple[int, float, float]:
-    path = os.path.join(OUT_DIR, filename)
     peak = max((abs(s) for s in samples), default=0.0)
     rms = math.sqrt(sum(s * s for s in samples) / max(1, len(samples)))
-    with wave.open(path, "w") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(SAMPLE_RATE)
-        frames = bytearray()
-        for s in samples:
-            clamped = max(-1.0, min(1.0, s))
-            frames.extend(struct.pack("<h", int(clamped * 32767)))
-        wf.writeframes(bytes(frames))
-    return os.path.getsize(path), peak, rms
+    frames = bytearray()
+    for s in samples:
+        clamped = max(-1.0, min(1.0, s))
+        frames.extend(struct.pack("<h", int(clamped * 32767)))
+    frame_bytes = bytes(frames)
+    first_path = ""
+    for out_dir in OUT_DIRS:
+        path = os.path.join(out_dir, filename)
+        if not first_path:
+            first_path = path
+        with wave.open(path, "w") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(SAMPLE_RATE)
+            wf.writeframes(frame_bytes)
+    return os.path.getsize(first_path), peak, rms
 
 
-def synth_rhodes_layer(freq: float, duration: float = 0.44, volume: float = 0.52) -> list[float]:
-    """Single Rhodes voice with proportional chorus detune for clean low & high octave stacks."""
+def synth_rhodes_layer(freq: float, duration: float = 0.72, volume: float = 0.52) -> list[float]:
+    """Single Rhodes voice with proportional chorus detune and smooth raised-cosine release."""
     n = int(SAMPLE_RATE * duration)
     raw = [0.0] * n
     detune = min(1.6, max(0.35, freq * 0.0042))
     for i in range(n):
         t = i / SAMPLE_RATE
         att = 1.0 - math.exp(-t / 0.008)
-        env = att * math.exp(-t * 5.8)
+        env = att * math.exp(-t * 5.2)
         s1 = math.sin(2.0 * math.pi * (freq - detune) * t)
         s2 = math.sin(2.0 * math.pi * (freq + detune) * t)
         tine = 0.22 * math.sin(2.0 * math.pi * (freq * 2.0) * t) * math.exp(-t * 16.0)
         bell = 0.05 * math.sin(2.0 * math.pi * (freq * 4.0) * t) * math.exp(-t * 38.0)
         raw[i] = volume * env * (0.5 * (s1 + s2) + tine + bell)
-    return raw
+    return apply_fade_out(raw, min(0.20, duration * 0.30))
 
 
-def synth_shepard_note(freq: float, duration: float = 0.44, volume: float = 0.52) -> list[float]:
+def synth_shepard_note(freq: float, duration: float = 0.72, volume: float = 0.52) -> list[float]:
     """Gaussian-weighted multi-octave Rhodes stack centered on C4 (261.63 Hz, sigma=0.85 oct)."""
     center_hz = 261.63
     sigma_oct = 0.85
@@ -106,7 +132,7 @@ def synth_shepard_note(freq: float, duration: float = 0.44, volume: float = 0.52
         for i in range(n):
             acc[i] += part[i]
     with_room = add_room_reflection(acc, 52.0, 0.16)
-    filtered = one_pole_lowpass(with_room, 3000.0)
+    filtered = apply_fade_out(one_pole_lowpass(with_room, 3000.0), 0.14)
     return normalize_soft(filtered, 0.76)
 
 
@@ -118,24 +144,27 @@ def synth_arpeggio(
     tail_sec: float,
     mix_gain: float = 0.72,
 ) -> list[float]:
-    total = int(SAMPLE_RATE * (step_sec * (len(freqs) - 1) + tail_sec + 0.14))
+    notes = [synth_shepard_note(f, duration=note_dur, volume=note_vol) for f in freqs]
+    starts = [int(idx * step_sec * SAMPLE_RATE) for idx in range(len(freqs))]
+    total = max(
+        int(SAMPLE_RATE * (step_sec * (len(freqs) - 1) + tail_sec)),
+        max(s + len(note) for s, note in zip(starts, notes)),
+    )
     buf = [0.0] * total
-    for idx, f in enumerate(freqs):
-        note = synth_shepard_note(f, duration=note_dur, volume=note_vol)
-        start = int(idx * step_sec * SAMPLE_RATE)
+    for start, note in zip(starts, notes):
         end = min(total, start + len(note))
         for i in range(start, end):
             buf[i] += note[i - start] * mix_gain
-    return normalize_soft(buf, 0.85)
+    return normalize_soft(apply_fade_out(buf, 0.16), 0.85)
 
 
 def synth_miss_thud(
     start_hz: float = 145.0,
     end_hz: float = 88.0,
-    duration: float = 0.21,
+    duration: float = 0.32,
     volume: float = 0.52,
 ) -> list[float]:
-    """Soft, mellow low wooden thud on misses."""
+    """Soft, mellow low wooden thud on misses with smooth fade-out."""
     n = int(SAMPLE_RATE * duration)
     out = [0.0] * n
     phase = 0.0
@@ -144,9 +173,9 @@ def synth_miss_thud(
         f = start_hz - (start_hz - end_hz) * ((t / duration) ** 0.75)
         phase += (2.0 * math.pi * f) / SAMPLE_RATE
         att = min(1.0, t / 0.004)
-        dec = math.exp(-t * 18.0)
+        dec = math.exp(-t * 16.0)
         out[i] = volume * att * dec * (math.sin(phase) + 0.2 * math.sin(2.0 * phase) * math.exp(-t * 34.0))
-    return normalize_soft(one_pole_lowpass(out, 750.0), 0.72)
+    return normalize_soft(apply_fade_out(one_pole_lowpass(out, 750.0), 0.09), 0.72)
 
 
 def gain_match_peak(buf: list[float], target_peak: float) -> list[float]:
@@ -173,13 +202,13 @@ def main() -> None:
         print(f"{filename:16s} {sz:6d} B  peak={peak:.3f} ({p_db:5.1f} dBFS)  rms={rms:.3f} ({r_db:5.1f} dBFS){tag}")
 
     for i, (f, nm) in enumerate(zip(freqs, names)):
-        emit(f"bd_note_{i}.wav", gain_match_peak(synth_shepard_note(f, duration=0.44, volume=0.52), 0.56), nm)
+        emit(f"bd_note_{i}.wav", gain_match_peak(synth_shepard_note(f, duration=0.72, volume=0.52), 0.56), nm)
 
     # BLITZ warm Shepard Cmaj7 arpeggio (C4-E4-G4-B4)
     emit(
         "bd_blitz.wav",
         gain_match_peak(
-            synth_arpeggio([261.63, 329.63, 392.00, 493.88], note_dur=0.56, note_vol=0.46, step_sec=0.08, tail_sec=0.62),
+            synth_arpeggio([261.63, 329.63, 392.00, 493.88], note_dur=0.78, note_vol=0.46, step_sec=0.08, tail_sec=0.88),
             0.62,
         ),
         "Cmaj7",
@@ -189,14 +218,14 @@ def main() -> None:
     emit(
         "bd_capsule.wav",
         gain_match_peak(
-            synth_arpeggio([392.00, 493.88, 587.33, 739.99], note_dur=0.64, note_vol=0.46, step_sec=0.095, tail_sec=0.70),
+            synth_arpeggio([392.00, 493.88, 587.33, 739.99], note_dur=0.86, note_vol=0.46, step_sec=0.095, tail_sec=0.96),
             0.62,
         ),
         "Gmaj7",
     )
 
     # Mellow low wooden thud on misses
-    emit("bd_miss.wav", synth_miss_thud(145.0, 88.0, 0.21, 0.52), "miss")
+    emit("bd_miss.wav", synth_miss_thud(145.0, 88.0, 0.32, 0.52), "miss")
 
     print(f"TOTAL AUDIO BYTES: {total_bytes} ({total_bytes / 1024:.1f} KB)")
 
