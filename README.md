@@ -2,6 +2,8 @@
 
 Personal, offline, single-screen adaptive mental math trainer for Android (`com.personal.biancadonk`).
 
+<p align="center"><img src="docs/demo.webp" alt="BDonk adaptive mental math trainer demo" width="320" /></p>
+
 ## Highlights
 - **Zero-lobby endless flow:** Opens straight into the next question with a fixed 4-column calculator keypad (explicit `✓` Submit by default with optional Auto-Advance Integers & Left-Handed Keypad toggles, wide `0`, long-press `⌫` to clear, and high-contrast disabled rail).
 - **Adaptive engine & anti-tilt pacing:** 46 daily-life & competitive skills with symmetric carry-banded multiplication, 80% Tier unlock gates, rolling diversity filter (3-Q tag cooldown, max 2 consecutive same family, 40-prompt dedup), dual-regime BLITZ overdrive, PRD Golden Cards, and expanding spaced-repetition retests.
